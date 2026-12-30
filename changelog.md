@@ -3,6 +3,22 @@
 
 All notable changes to the FlashUI project will be documented in this file.
 
+## [0.0.5] - 2026-12-30
+### Security
+- The dev server and the Docker Compose port now listen on `127.0.0.1` only, so other devices on the network can no longer reach them.
+- Updated Vite to 6.4.6 and refreshed dependencies, removing the critical finding and all but one high finding from `pnpm audit`. The remaining one is DOMPurify, pulled in by Monaco Editor.
+
+### Added
+- `pnpm typecheck` script.
+
+### Changed
+- Updated `@google/genai` to 3.12.0, `@monaco-editor/react` to 4.7.0, `lucide-react` to 0.577.0, `sonner` to 2.x and React to 19.3.
+- pnpm is now the only supported package manager (pinned to 10.34.10); `package-lock.json` was removed.
+
+### Fixed
+- Type errors caused by missing React type definitions.
+- Wrong dev server port in the README (3000, not 5173).
+
 ## [0.0.4] - 2026-02-28
 ### Added
 - Image reference upload support for new projects and designs.

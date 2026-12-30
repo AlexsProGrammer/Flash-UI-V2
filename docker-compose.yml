@@ -8,7 +8,7 @@ services:
     image: flash-ui-v2:latest
     container_name: flash-ui-v2
     ports:
-      - "7654:3000"
+      - "127.0.0.1:7654:3000"
     restart: unless-stopped
     read_only: true
     tmpfs:

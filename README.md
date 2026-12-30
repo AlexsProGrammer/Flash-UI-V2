@@ -44,8 +44,8 @@ Flash UI V2 uses a **metaphor-driven design system** inspired by the original Fl
 
 ### Prerequisites
 
-- [Node.js](https://nodejs.org/) (v18+)
-- [pnpm](https://pnpm.io/) (recommended) or npm
+- [Node.js](https://nodejs.org/) (v22+)
+- [pnpm](https://pnpm.io/)
 - A [Gemini API Key](https://aistudio.google.com/apikey)
 
 ### Installation
@@ -68,7 +68,7 @@ pnpm install
 pnpm dev
 ```
 
-The app will be available at `http://localhost:5173`.
+The app will be available at `http://localhost:3000`.
 
 ### Building for Production
 
@@ -87,7 +87,7 @@ echo "GEMINI_API_KEY=your_key_here" > .env
 docker compose up --build -d
 ```
 
-The app will be available at `http://localhost:7654`.
+The app will be available at `http://localhost:7654`, from this computer only.
 
 To stop it:
 

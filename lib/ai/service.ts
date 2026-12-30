@@ -9,7 +9,8 @@ import { DEFAULT_MODEL } from '../../config/models';
 
 export class AiService {
   private getClient(apiKey: string) {
-    return new GoogleGenAI({ apiKey });
+    // SDK 3.x defaults to v1. Stay on v1beta, which preview models need.
+    return new GoogleGenAI({ apiKey, apiVersion: 'v1beta' });
   }
 
   private cleanJson(text: string): string {

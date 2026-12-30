@@ -1,33 +1,37 @@
 {
   "name": "flash-ui-v2",
   "private": true,
-  "version": "0.0.4",
+  "version": "0.0.5",
   "type": "module",
   "scripts": {
     "dev": "vite",
     "build": "vite build",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "@google/genai": "0.7.0",
-    "@monaco-editor/react": "4.6.0",
+    "@google/genai": "3.12.0",
+    "@monaco-editor/react": "4.7.0",
     "clsx": "2.1.1",
     "file-saver": "^2.0.5",
     "html2canvas": "1.4.1",
     "immer": "10.1.1",
-    "jszip": "^3.10.1",
-    "lucide-react": "0.378.0",
-    "react": "^19.2.3",
-    "react-dom": "^19.2.3",
-    "sonner": "1.4.41",
+    "jszip": "^3.10.2",
+    "lucide-react": "0.577.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "sonner": "2.0.8",
     "tailwind-merge": "2.3.0",
     "zustand": "4.5.2"
   },
   "devDependencies": {
     "@types/file-saver": "^2.0.7",
-    "@types/node": "^22.14.0",
-    "@vitejs/plugin-react": "^5.0.0",
-    "typescript": "~5.8.2",
-    "vite": "^6.2.0"
-  }
+    "@types/node": "^22.20.8",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^5.2.0",
+    "typescript": "~5.8.3",
+    "vite": "^6.4.6"
+  },
+  "packageManager": "pnpm@10.34.10"
 }
