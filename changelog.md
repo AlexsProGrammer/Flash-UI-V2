@@ -3,6 +3,20 @@
 
 All notable changes to the FlashUI project will be documented in this file.
 
+## [0.0.16] - 2026-12-30
+### Changed
+- The dotted background is a still pattern. An idle start screen no longer uses the processor (main thread: 52% before, 0% now, measured without a graphics card).
+- In the code view the preview is not updated while you type. It updates when you switch back. In the split view it updates 400 ms after the last key press.
+- Dashboard cards load their page only when they are near the visible area. CSS animations in a card run only while you hover it, after the first 2 seconds.
+- Changing one design no longer re-renders the other cards.
+- The editor, the Gemini SDK, the file checks and JSZip are loaded when first needed. The first JavaScript file went from 1,241 KB to 461 KB.
+- Tailwind, Monaco, the Inter and Roboto Mono fonts and the background noise are part of the app, so the start screen makes no requests to other servers. Style cards still load their sample fonts from Google Fonts.
+
+### Fixed
+- The fade and slide animations of dialogs and screens now play.
+- The scrollbar is hidden in the tab bars, and the streamed code fades out at the top, as intended.
+- `pnpm typecheck` no longer checks the built files in `dist`.
+
 ## [0.0.15] - 2026-12-30
 ### Added
 - A style library. **Save style** (in the editor and the variant menu) keeps the look of a design. You can check and edit its name, concept and signature detail first. Saved styles are stored with your projects.

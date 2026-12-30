@@ -6,9 +6,9 @@
 */
 
 import { GenerationSettings, StyleSpec } from '../../types';
-import { LAYOUT_TYPES } from '../projectSchema';
+import { LAYOUT_TYPES } from '../projectDefaults';
 import { PlanContext } from './prompts';
-import { aiService } from './service';
+import { aiService } from './lazyService';
 
 const fontName = (font: string) => font.split(',')[0].replace(/["']/g, '').trim().toLowerCase();
 

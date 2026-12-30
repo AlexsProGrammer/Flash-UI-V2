@@ -12,7 +12,7 @@ import { languageOf } from './lib/ai/fileStream';
 import { AI_MODELS, DEFAULT_MODEL, migrateModels } from './config/models';
 import {
     DEFAULT_GEN_SETTINGS, capHistory, createDefaultCards, promoteOldestFork, settleVariant
-} from './lib/projectSchema';
+} from './lib/projectDefaults';
 import {
     MANUAL_EDIT, MANUAL_SAVE, appendStep, applyStep, canRedo, ensureBaseline, hasUnsavedChanges, pushStep
 } from './lib/history';

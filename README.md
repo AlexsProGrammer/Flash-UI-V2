@@ -114,6 +114,7 @@ Notes:
 | [React 19](https://react.dev) | UI Framework |
 | [TypeScript](https://typescriptlang.org) | Type Safety |
 | [Vite](https://vitejs.dev) | Build Tool |
+| [Tailwind CSS](https://tailwindcss.com) | Styling |
 | [Zustand](https://zustand-demo.pmnd.rs/) + [Immer](https://immerjs.github.io/immer/) | State Management |
 | [Monaco Editor](https://microsoft.github.io/monaco-editor/) | Code Editor |
 | [Google Gemini API](https://ai.google.dev) | AI Generation |

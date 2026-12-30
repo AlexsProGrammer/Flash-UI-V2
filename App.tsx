@@ -3,15 +3,23 @@
  * SPDX-License-Identifier: Apache-2.0
 */
 
-import React, { useEffect } from 'react';
+import React, { Suspense, lazy, useEffect } from 'react';
 import { Dashboard } from './components/dashboard/Dashboard';
-import { EditorLayout } from './components/editor/EditorLayout';
 import { GlobalSettingsModal } from './components/GlobalSettingsModal';
 import { ApiKeyWarning } from './components/ApiKeyWarning';
 import { useProjectStore } from './store';
 import { useStorageStatus, watchOtherTabs } from './lib/storage';
 import { showWarning } from './utils/toastNotifications';
 import { Toaster, toast } from 'sonner';
+
+// The editor brings Monaco along, so it is loaded when it is first opened
+const EditorLayout = lazy(() => import('./components/editor/EditorLayout').then(m => ({ default: m.EditorLayout })));
+
+const Loading = ({ children }: { children: React.ReactNode }) => (
+  <div role="status" className="w-full h-full flex items-center justify-center bg-[#09090b] text-sm text-white/40">
+    {children}
+  </div>
+);
 
 function App() {
   const viewMode = useProjectStore(state => state.viewMode);
@@ -35,14 +43,16 @@ function App() {
     <>
       <Toaster position="bottom-right" theme="dark" />
       {!loaded ? (
-        <div role="status" className="w-full h-full flex items-center justify-center bg-[#09090b] text-sm text-white/40">
-          Loading your projects...
-        </div>
+        <Loading>Loading your projects...</Loading>
       ) : (
         <>
           <ApiKeyWarning />
           <GlobalSettingsModal />
-          {viewMode === 'dashboard' ? <Dashboard /> : <EditorLayout />}
+          {viewMode === 'dashboard' ? <Dashboard /> : (
+            <Suspense fallback={<Loading>Loading the editor...</Loading>}>
+              <EditorLayout />
+            </Suspense>
+          )}
         </>
       )}
     </>

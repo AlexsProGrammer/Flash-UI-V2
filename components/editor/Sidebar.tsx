@@ -5,6 +5,7 @@
 
 import React, { useState, useMemo, useRef } from 'react';
 import { useProjectStore } from '../../store';
+import { useShallow } from 'zustand/react/shallow';
 import { 
     ChevronLeft, Layers, Plus, MoreHorizontal, GitBranch, CheckCircle, Trash2, Edit2, Maximize,
     File, FileCode, FileType, Monitor, Code, Columns2, Zap, X, Dices, Download, Bookmark, Palette, Shapes
@@ -19,16 +20,26 @@ import { originLabel, variantName } from '../../lib/ai/styles';
 import { StylePicker } from '../styles/StylePicker';
 import { SaveStyleDialog } from '../styles/SaveStyleDialog';
 import { StyleAdjust } from '../styles/StyleAdjust';
-import { pickRandomStyles } from '../../lib/projectSchema';
+import { pickRandomStyles } from '../../lib/projectDefaults';
 import { downloadVariantAsZip } from '../../lib/export';
 
 export const Sidebar = () => {
-    const { 
-        projects, activeProjectId, setViewMode, setActiveVariant, 
-        deleteVariant, renameVariant, updateFile,
-        addFile, deleteFile, renameFile, toggleFileOpen, 
-        setEditorMode, setActiveFile, editorMode
-    } = useProjectStore();
+    const { setViewMode, setActiveVariant, deleteVariant, renameVariant, updateFile, addFile, deleteFile, renameFile, toggleFileOpen, setEditorMode, setActiveFile, editorMode } = useProjectStore(
+        useShallow(s => ({
+            setViewMode: s.setViewMode,
+            setActiveVariant: s.setActiveVariant,
+            deleteVariant: s.deleteVariant,
+            renameVariant: s.renameVariant,
+            updateFile: s.updateFile,
+            addFile: s.addFile,
+            deleteFile: s.deleteFile,
+            renameFile: s.renameFile,
+            toggleFileOpen: s.toggleFileOpen,
+            setEditorMode: s.setEditorMode,
+            setActiveFile: s.setActiveFile,
+            editorMode: s.editorMode,
+        }))
+    );
 
     const [tab, setTab] = useState<'variants' | 'files' | 'style' | 'history'>('variants');
     // Style dialogs, by the variant they are about
@@ -54,7 +65,7 @@ export const Sidebar = () => {
     // Enter and Escape close a field, which then also loses focus. Only the first one counts.
     const fileFieldOpen = useRef(false);
 
-    const project = activeProjectId ? projects[activeProjectId] : null;
+    const project = useProjectStore(s => s.activeProjectId ? s.projects[s.activeProjectId] : null);
     const variant = project?.activeVariantId ? project.variants[project.activeVariantId] : null;
 
     const visibleVariants = useMemo(() => {

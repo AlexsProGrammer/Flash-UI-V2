@@ -3,8 +3,9 @@
  * SPDX-License-Identifier: Apache-2.0
 */
 
-import React, { useState, useRef, useEffect } from 'react';
+import React, { useState, useRef, useEffect, useCallback } from 'react';
 import { useProjectStore } from '../../store';
+import { useShallow } from 'zustand/react/shallow';
 import { ProjectTabs } from './ProjectTabs';
 import { InputDeck } from './InputDeck';
 import DottedGlowBackground from '../DottedGlowBackground';
@@ -17,14 +18,22 @@ import { StylePicker, choiceLabel } from '../styles/StylePicker';
 import { showSuccess } from '../../utils/toastNotifications';
 import { requireApiKey, startNewVariant } from '../../lib/ai/jobs';
 import { useAttachedImages } from '../useAttachedImages';
-import { pickRandomStyles } from '../../lib/projectSchema';
+import { pickRandomStyles } from '../../lib/projectDefaults';
 import { BoldnessPicker } from './BoldnessPicker';
 import { downloadProjectAsZip, exportProjectAsJson } from '../../lib/export';
 
 export const Dashboard = () => {
-    const { 
-        projects, activeProjectId, createProject, setViewMode, setActiveVariant,
-        renameProject, updateProjectSettings } = useProjectStore();
+    const { createProject, setViewMode, setActiveVariant, renameProject, updateProjectSettings } = useProjectStore(
+        useShallow(s => ({
+            createProject: s.createProject,
+            setViewMode: s.setViewMode,
+            setActiveVariant: s.setActiveVariant,
+            renameProject: s.renameProject,
+            updateProjectSettings: s.updateProjectSettings,
+        }))
+    );
+    const activeProject = useProjectStore(s => s.activeProjectId ? s.projects[s.activeProjectId] : null);
+    const activeProjectId = activeProject?.id;
 
     const [isRenaming, setIsRenaming] = useState(false);
     const [showNewDesignModal, setShowNewDesignModal] = useState(false);
@@ -44,7 +53,6 @@ export const Dashboard = () => {
     } = useAttachedImages();
     const imageInputRef = useRef<HTMLInputElement>(null);
 
-    const activeProject = activeProjectId ? projects[activeProjectId] : null;
     const hasVariants = activeProject && Object.keys(activeProject.variants).length > 0;
 
     // A changed prompt belongs to the project it was typed for
@@ -65,12 +73,13 @@ export const Dashboard = () => {
         imageInputRef.current?.click();
     };
 
-    const handleCardClick = (variantId: string) => {
-        if (activeProject) {
-            setActiveVariant(activeProject.id, variantId);
+    // Stable, so that a change to one variant leaves the other cards alone
+    const openVariant = useCallback((variantId: string) => {
+        if (activeProjectId) {
+            setActiveVariant(activeProjectId, variantId);
             setViewMode('editor');
         }
-    };
+    }, [activeProjectId, setActiveVariant, setViewMode]);
 
     const handleExportProject = () => {
         if (activeProject) {
@@ -126,20 +135,14 @@ export const Dashboard = () => {
 
     return (
         <div className="relative w-full h-full flex flex-col bg-[#09090b] text-white overflow-hidden">
-            <DottedGlowBackground 
-                 gap={24} 
-                 radius={1.5} 
-                 color="rgba(255, 255, 255, 0.02)" 
-                 glowColor="rgba(255, 255, 255, 0.15)" 
-                 speedScale={0.5} 
-            />
+            <DottedGlowBackground />
             
             <ProjectTabs />
 
             <div className="relative z-10 flex-1 flex flex-col pt-6 overflow-hidden">
                 {activeProject ? (
                     hasVariants ? (
-                        <div className="flex-1 flex flex-col px-8 overflow-y-auto pb-12">
+                        <div data-scroll-root className="flex-1 flex flex-col px-8 overflow-y-auto pb-12">
                             <div className="flex items-center justify-between mb-6 shrink-0">
                                 <div className="group flex items-center gap-3">
                                     {isRenaming ? (
@@ -203,8 +206,8 @@ export const Dashboard = () => {
                                         variant={variant}
                                         origin={originLabel(variant, activeProject.variants)}
                                         forkCount={familyOf(variant.id).length - 1}
-                                        onShowFamily={() => setFamilyId(variant.id)}
-                                        onClick={() => handleCardClick(variant.id)}
+                                        onShowFamily={setFamilyId}
+                                        onOpen={openVariant}
                                     />
                                 ))}
 
@@ -250,7 +253,7 @@ export const Dashboard = () => {
                                 projectId={activeProject.id}
                                 variant={variant}
                                 origin={originLabel(variant, activeProject.variants)}
-                                onClick={() => handleCardClick(variant.id)}
+                                onOpen={openVariant}
                             />
                         ))}
                     </div>

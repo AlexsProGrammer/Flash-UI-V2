@@ -14,9 +14,10 @@ import { planDirections, summarizeSpec } from './artDirector';
 import { AiError, toAiError } from './errors';
 import { mergeFiles } from './fileStream';
 import { FULL_BUILD_INSTRUCTION, SIMPLER_NOTE, buildBrief, elementPrompt, generatePrompt } from './prompts';
-import { aiService, KeyTestResult, StreamUpdate } from './service';
+import { aiService } from './lazyService';
+import type { KeyTestResult, StreamUpdate } from './service';
 import { MixChoice, mergeSpecs, specFits, variantName, variationsOf } from './styles';
-import { DEFAULT_GEN_SETTINGS } from '../projectSchema';
+import { DEFAULT_GEN_SETTINGS } from '../projectDefaults';
 
 export type { AvailableModel, KeyTestResult } from './service';
 

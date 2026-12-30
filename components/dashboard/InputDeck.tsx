@@ -5,6 +5,7 @@
 
 import React, { useRef, useEffect, useState } from 'react';
 import { useProjectStore } from '../../store';
+import { useShallow } from 'zustand/react/shallow';
 import { 
     Sparkles, Settings2, Trash2, Plus, Zap, Cpu, Dices, ChevronDown, LayoutTemplate, Palette, X, Edit2, Upload
 } from 'lucide-react';
@@ -13,7 +14,7 @@ import { showSuccess, showError } from '../../utils/toastNotifications';
 import { startBrief } from '../../lib/ai/jobs';
 import { useAttachedImages } from '../useAttachedImages';
 import { APP_TYPE_LABELS, INITIAL_PLACEHOLDERS, MAX_BRAND_COLORS } from '../../constants';
-import { pickRandomStyles } from '../../lib/projectSchema';
+import { pickRandomStyles } from '../../lib/projectDefaults';
 import { BoldnessPicker } from './BoldnessPicker';
 import { StylePicker, choiceLabel } from '../styles/StylePicker';
 import { importProjectsFromJson } from '../../lib/export';
@@ -26,11 +27,18 @@ const DEFAULT_COLORS = [
 ];
 
 export const InputDeck = () => {
-    const { 
-        projects, activeProjectId, updateProject, updateCardConfig, addCardConfig, 
-        removeCardConfig, updateProjectSettings, setViewMode, settings: globalSettings,
-        importProject
-    } = useProjectStore();
+    const { updateProject, updateCardConfig, addCardConfig, removeCardConfig, updateProjectSettings, setViewMode, importProject, globalSettings } = useProjectStore(
+        useShallow(s => ({
+            updateProject: s.updateProject,
+            updateCardConfig: s.updateCardConfig,
+            addCardConfig: s.addCardConfig,
+            removeCardConfig: s.removeCardConfig,
+            updateProjectSettings: s.updateProjectSettings,
+            setViewMode: s.setViewMode,
+            importProject: s.importProject,
+            globalSettings: s.settings,
+        }))
+    );
 
     const [showSettings, setShowSettings] = useState(false);
     const [configCardId, setConfigCardId] = useState<string | null>(null);
@@ -102,7 +110,7 @@ export const InputDeck = () => {
         saveCustomColors(customColors.filter(c => c !== color));
     };
 
-    const activeProject = activeProjectId ? projects[activeProjectId] : null;
+    const activeProject = useProjectStore(s => s.activeProjectId ? s.projects[s.activeProjectId] : null);
     const textAreaRef = useRef<HTMLTextAreaElement>(null);
 
     useEffect(() => {

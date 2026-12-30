@@ -5,6 +5,7 @@
 
 import React, { useState, useRef } from 'react';
 import { useProjectStore } from '../store';
+import { useShallow } from 'zustand/react/shallow';
 import { X, Key, Check, Zap, Plus } from 'lucide-react';
 import { showError, showSuccess } from '../utils/toastNotifications';
 import { convertModelsArrayToObject, isValidModelId } from '../utils/validateModels';
@@ -19,7 +20,14 @@ export const GlobalSettingsModal = () => {
 };
 
 const SettingsDialog = () => {
-    const { settings, setApiKey, updateModels, toggleSettingsModal } = useProjectStore();
+    const { settings, setApiKey, updateModels, toggleSettingsModal } = useProjectStore(
+        useShallow(s => ({
+            settings: s.settings,
+            setApiKey: s.setApiKey,
+            updateModels: s.updateModels,
+            toggleSettingsModal: s.toggleSettingsModal,
+        }))
+    );
     const envKey = getEnvGeminiKey();
     const storedKey = getStoredGeminiKey();
     const [geminiKey, setGeminiKey] = useState(storedKey);

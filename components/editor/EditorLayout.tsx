@@ -15,9 +15,7 @@ import { useEditorShortcuts } from './useEditorShortcuts';
 export const EditorLayout = () => {
     const [leftOpen, setLeftOpen] = useState(true);
     const [leftWidth, setLeftWidth] = useState(260);
-    const { activeProjectId, projects, editorMode } = useProjectStore();
-    
-    const project = activeProjectId ? projects[activeProjectId] : null;
+    const editorMode = useProjectStore(s => s.editorMode);
 
     const isResizingLeft = useRef(false);
     useEditorShortcuts();

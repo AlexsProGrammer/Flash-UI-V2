@@ -1,6 +1,5 @@
 /* index.css - Immersive "Radical" Redesign */
-@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&display=swap');
-@import url('https://fonts.googleapis.com/css2?family=Roboto+Mono&display=swap');
+@tailwind base;
 
 :root {
     --app-bg: #09090b; /* Deep dark background */
@@ -667,4 +666,31 @@ html, body {
         height: 640px;
         transform: scale(0.16); 
     }
+}
+
+/* Utilities come after the rules above, so that a class on an element wins */
+@tailwind components;
+@tailwind utilities;
+
+@layer utilities {
+    .no-scrollbar { scrollbar-width: none; }
+    .no-scrollbar::-webkit-scrollbar { display: none; }
+    /* Fades out the older lines at the top */
+    .mask-image-b {
+        -webkit-mask-image: linear-gradient(to bottom, transparent, black 20%);
+        mask-image: linear-gradient(to bottom, transparent, black 20%);
+    }
+}
+
+/* === Dotted background === */
+.dotted-background {
+    position: absolute;
+    inset: 0;
+    z-index: 0;
+    /* Every second row is shifted by half a gap */
+    background-image:
+        radial-gradient(circle, rgba(255, 255, 255, 0.04) 1.5px, transparent 2px),
+        radial-gradient(circle, rgba(255, 255, 255, 0.04) 1.5px, transparent 2px);
+    background-size: 24px 48px;
+    background-position: 0 0, 12px 24px;
 }

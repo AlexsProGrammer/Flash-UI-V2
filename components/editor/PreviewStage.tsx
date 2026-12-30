@@ -52,7 +52,7 @@ function hasDarkStyle(files: FileAsset[]): boolean {
 }
 
 export const PreviewStage = () => {
-    const { projects, activeProjectId } = useProjectStore();
+    const project = useProjectStore(s => s.activeProjectId ? s.projects[s.activeProjectId] : null);
     const [device, setDevice] = useState<DeviceMode>('desktop');
     const [rotated, setRotated] = useState(false);
     const [darkMode, setDarkMode] = useState(false);
@@ -78,7 +78,6 @@ export const PreviewStage = () => {
     const containerRef = useRef<HTMLDivElement>(null);
     const iframeRef = useRef<HTMLIFrameElement>(null);
 
-    const project = activeProjectId ? projects[activeProjectId] : null;
     const variant = project?.activeVariantId ? project.variants[project.activeVariantId] : null;
     
     // Kept in the store, so they are still there after a failed request
@@ -106,9 +105,10 @@ export const PreviewStage = () => {
     const canToggleDark = useMemo(() => hasDarkStyle(files ?? []), [files]);
     const dark = darkMode && canToggleDark;
 
-    // In the split view, typing would otherwise reload the page on every key press
+    // Typing would otherwise reload the page on every key press. In the code view
+    // the page can't be seen, so it isn't updated at all.
     const editorMode = useProjectStore(state => state.editorMode);
-    const shownFiles = useDebounced(files, editorMode === 'split' ? 400 : 0, variantId);
+    const shownFiles = useDebounced(files, editorMode === 'split' ? 400 : 0, variantId, editorMode === 'code');
 
     const srcDoc = useMemo(
         () => buildPreview(shownFiles ?? [], { dark }),
@@ -402,7 +402,7 @@ export const PreviewStage = () => {
             <div className="flex-1 min-h-0 flex">
             <div 
                 ref={containerRef}
-                className={cn("flex-1 min-w-0 flex items-center justify-center overflow-hidden bg-[url('https://grainy-gradients.vercel.app/noise.svg')] bg-opacity-5 relative", isDesktop ? "p-0" : "p-8")}
+                className={cn("flex-1 min-w-0 flex items-center justify-center overflow-hidden bg-[url('/noise.svg')] relative", isDesktop ? "p-0" : "p-8")}
             >
                 <div 
                     className={cn("relative transition-all duration-300 ease-out shadow-2xl bg-white origin-center")}
@@ -601,11 +601,13 @@ export const PreviewStage = () => {
     );
 };
 /** The value, after it has stopped changing for `delay` ms. A new `key` applies at once. */
-function useDebounced<T>(value: T, delay: number, key: unknown): T {
+function useDebounced<T>(value: T, delay: number, key: unknown, paused: boolean): T {
     const [state, setState] = useState({ value, key });
     useEffect(() => {
+        if (paused) return;
         const timer = setTimeout(() => setState({ value, key }), delay);
         return () => clearTimeout(timer);
-    }, [value, delay, key]);
+    }, [value, delay, key, paused]);
+    if (paused) return state.value;
     return delay && state.key === key ? state.value : value;
 }

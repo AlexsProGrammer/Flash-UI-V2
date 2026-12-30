@@ -5,13 +5,24 @@
 
 import React, { useState, useEffect, useRef } from 'react';
 import { useProjectStore } from '../../store';
+import { useShallow } from 'zustand/react/shallow';
 import { PlusIcon, XIcon, LayoutIcon, Settings, Edit2, Github, Twitter } from 'lucide-react';
 import { cn } from '../../utils';
 import { Project } from '../../types';
 import { showUndo } from '../../utils/toastNotifications';
 
 export const ProjectTabs = () => {
-    const { projects, activeProjectId, createProject, setActiveProject, closeProject, toggleSettingsModal, renameProject } = useProjectStore();
+    const { projects, activeProjectId, createProject, setActiveProject, closeProject, toggleSettingsModal, renameProject } = useProjectStore(
+        useShallow(s => ({
+            projects: s.projects,
+            activeProjectId: s.activeProjectId,
+            createProject: s.createProject,
+            setActiveProject: s.setActiveProject,
+            closeProject: s.closeProject,
+            toggleSettingsModal: s.toggleSettingsModal,
+            renameProject: s.renameProject,
+        }))
+    );
     
     const [editingProjectId, setEditingProjectId] = useState<string | null>(null);
     const [editTitle, setEditTitle] = useState("");

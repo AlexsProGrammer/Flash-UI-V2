@@ -8,7 +8,7 @@
 
 import { FileAsset, HistoryStep, Variant } from '../types';
 import { generateId } from '../utils';
-import { capHistory } from './projectSchema';
+import { capHistory } from './projectDefaults';
 
 export const MANUAL_EDIT = 'Manual edit';
 export const MANUAL_SAVE = 'Manual Save';

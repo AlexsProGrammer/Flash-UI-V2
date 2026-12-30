@@ -5,7 +5,9 @@
 
 import React, { useState, useEffect } from 'react';
 import Editor from "@monaco-editor/react";
+import '../../lib/monaco';
 import { useProjectStore } from '../../store';
+import { useShallow } from 'zustand/react/shallow';
 import { 
     FileCode, FileType, Play, Check, Copy, X, FolderOpen, Save, Loader2, AlertTriangle
 } from 'lucide-react';
@@ -17,10 +19,17 @@ import { HistoryControls } from './HistoryControls';
 import { runShortcut } from './useEditorShortcuts';
 
 export const CodeWorkspace = () => {
-    const { projects, activeProjectId, updateFile, toggleFileOpen, setActiveFile, editorMode } = useProjectStore();
+    const { updateFile, toggleFileOpen, setActiveFile, editorMode } = useProjectStore(
+        useShallow(s => ({
+            updateFile: s.updateFile,
+            toggleFileOpen: s.toggleFileOpen,
+            setActiveFile: s.setActiveFile,
+            editorMode: s.editorMode,
+        }))
+    );
     const saveState = useStorageStatus(s => s.save);
     
-    const project = activeProjectId ? projects[activeProjectId] : null;
+    const project = useProjectStore(s => s.activeProjectId ? s.projects[s.activeProjectId] : null);
     const variant = project?.activeVariantId ? project.variants[project.activeVariantId] : null;
 
     // Determine visible files (open tabs)

@@ -5,7 +5,7 @@
  * Readable error types for AI requests.
 */
 
-import { ApiError } from '@google/genai';
+import type { ApiError } from '@google/genai';
 import type { FileAsset } from '../../types';
 
 export type AiErrorKind =
@@ -50,11 +50,15 @@ function kindOfStatus(status: number, message: string): AiErrorKind {
     return 'unknown';
 }
 
+// Checked by name, so that the SDK isn't loaded just to recognise its errors
+const isApiError = (error: unknown): error is ApiError =>
+    error instanceof Error && error.name === 'ApiError' && typeof (error as ApiError).status === 'number';
+
 export function toAiError(error: unknown): AiError {
     if (error instanceof AiError) return error;
     const cause = { cause: error };
 
-    if (error instanceof ApiError) {
+    if (isApiError(error)) {
         const kind = kindOfStatus(error.status, error.message);
         // The message is the JSON error body, which may hold a RetryInfo entry
         const delay = error.message.match(/"retryDelay":\s*"([\d.]+)s"/);

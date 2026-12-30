@@ -10,7 +10,7 @@ import { useProjectStore } from '../store';
 
 export const ApiKeyWarning = () => {
     const [showWarning, setShowWarning] = useState(false);
-    const { toggleSettingsModal } = useProjectStore();
+    const toggleSettingsModal = useProjectStore(s => s.toggleSettingsModal);
 
     useEffect(() => {
         if (!getGeminiApiKey()) {

@@ -3,10 +3,11 @@
  * SPDX-License-Identifier: Apache-2.0
 */
 
-import React, { useMemo } from 'react';
+import React, { useMemo, useState } from 'react';
 import { Variant } from '../types';
 import { buildPreview } from '../lib/preview/buildPreview';
 import { useProjectStore } from '../store';
+import { CardPreview } from './CardPreview';
 import { GenerationProgress } from './GenerationProgress';
 import { VariantError } from './VariantError';
 import { Layers } from 'lucide-react';
@@ -14,23 +15,25 @@ import { Layers } from 'lucide-react';
 interface ArtifactCardProps {
     projectId: string;
     variant: Variant;
-    onClick: () => void;
+    onOpen: (variantId: string) => void;
     /** Where the design comes from, e.g. "Style from Harbor Coffee" */
     origin?: string;
     /** Forks behind this card. They show as a stack. */
     forkCount?: number;
-    onShowFamily?: () => void;
+    onShowFamily?: (variantId: string) => void;
 }
 
 const ArtifactCard = React.memo(({ 
     projectId,
     variant, 
-    onClick,
+    onOpen,
     origin,
     forkCount = 0,
     onShowFamily
 }: ArtifactCardProps) => {
     const preview = useProjectStore(state => state.streams[variant.id]?.preview);
+
+    const [hovered, setHovered] = useState(false);
 
     const isGenerating = variant.status === 'generating' || variant.status === 'streaming';
 
@@ -54,7 +57,9 @@ const ArtifactCard = React.memo(({
         )}
         <div 
             className={`relative bg-[#111] border border-white/5 rounded-xl overflow-hidden cursor-pointer transition-all duration-300 hover:border-white/20 hover:-translate-y-1 hover:shadow-2xl flex flex-col h-[320px] group ${isGenerating ? 'ring-1 ring-indigo-500/50' : ''}`}
-            onClick={onClick}
+            onClick={() => onOpen(variant.id)}
+            onPointerEnter={() => setHovered(true)}
+            onPointerLeave={() => setHovered(false)}
         >
             {/* Header */}
             <div className="flex items-center justify-between px-4 py-3 bg-[#09090b] border-b border-white/5 shrink-0 z-10 gap-3">
@@ -74,7 +79,7 @@ const ArtifactCard = React.memo(({
                 
                 {forkCount > 0 && (
                     <button
-                        onClick={e => { e.stopPropagation(); onShowFamily?.(); }}
+                        onClick={e => { e.stopPropagation(); onShowFamily?.(variant.id); }}
                         className="flex items-center gap-1 text-[10px] text-white/60 hover:text-white bg-white/5 hover:bg-white/15 rounded-full px-2 py-0.5 shrink-0"
                         title={`Show this design and its ${forkCount === 1 ? 'fork' : `${forkCount} forks`}`}
                         aria-label={`Show family, ${forkCount === 1 ? '1 fork' : `${forkCount} forks`}`}
@@ -114,14 +119,7 @@ const ArtifactCard = React.memo(({
                     <VariantError projectId={projectId} variant={variant} />
                 ) : (
                     <>
-                        {/* Iframe Preview */}
-                        <iframe 
-                            srcDoc={srcDoc} 
-                            title={variant.id} 
-                            sandbox="allow-scripts allow-forms"
-                            className="w-[200%] h-[200%] border-none scale-50 origin-top-left pointer-events-none"
-                            scrolling="no"
-                        />
+                        <CardPreview srcDoc={srcDoc} title={variant.id} animate={hovered} />
                 
                         {/* Hover Overlay */}
                         <div className="absolute inset-0 bg-black/50 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center backdrop-blur-[1px]">

@@ -6,6 +6,7 @@
 import React from 'react';
 import { AlertTriangle } from 'lucide-react';
 import { useProjectStore } from '../store';
+import { useShallow } from 'zustand/react/shallow';
 import { Variant } from '../types';
 import { canRetry, retryVariant } from '../lib/ai/jobs';
 import { cn } from '../utils';
@@ -21,7 +22,14 @@ interface VariantErrorProps {
 const BUTTON = 'text-xs rounded px-2.5 py-1 border border-white/15 text-white/80 hover:text-white hover:bg-white/10 transition-colors';
 
 export const VariantError = ({ projectId, variant, banner }: VariantErrorProps) => {
-    const { settings, toggleSettingsModal, deleteVariant, setVariantError } = useProjectStore();
+    const { settings, toggleSettingsModal, deleteVariant, setVariantError } = useProjectStore(
+        useShallow(s => ({
+            settings: s.settings,
+            toggleSettingsModal: s.toggleSettingsModal,
+            deleteVariant: s.deleteVariant,
+            setVariantError: s.setVariantError,
+        }))
+    );
     const error = variant.error;
     if (!error) return null;
 

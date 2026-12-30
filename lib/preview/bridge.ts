@@ -254,6 +254,17 @@ export const BRIDGE_SCRIPT = `
     }
   };
 
+  // Stops CSS animations, for dashboard cards nobody is looking at
+  let pause = null;
+  const setPaused = (on) => {
+    pause?.remove();
+    pause = null;
+    if (!on) return;
+    pause = document.createElement('style');
+    pause.textContent = '*,*::before,*::after{animation-play-state:paused!important}';
+    document.head.append(pause);
+  };
+
   window.addEventListener('message', (e) => {
     const msg = e.data;
     if (e.source !== parent || msg?.source !== 'fui-app') return;
@@ -262,6 +273,7 @@ export const BRIDGE_SCRIPT = `
     else if (msg.type === 'selectMode') setSelecting(msg.on);
     else if (msg.type === 'patch') patch(msg);
     else if (msg.type === 'variables') setVariables(msg.values);
+    else if (msg.type === 'pause') setPaused(msg.on);
     else if (msg.type === 'select') {
       const el = msg.id === null ? null : byId(msg.id);
       // After an undo the number may belong to another element
@@ -402,7 +414,8 @@ type AppMessage =
     | { type: 'selectMode'; on: boolean }
     | { type: 'select'; id: string | null; tag?: string }
     | ({ type: 'patch' } & PreviewPatch)
-    | { type: 'variables'; values: Record<string, string> };
+    | { type: 'variables'; values: Record<string, string> }
+    | { type: 'pause'; on: boolean };
 
 export function sendToPreview(frame: HTMLIFrameElement | null, message: AppMessage) {
     // The sandboxed page has no origin that could be named

@@ -1,7 +1,6 @@
-import JSZip from 'jszip';
+import type JSZip from 'jszip';
 import { saveAs } from 'file-saver';
 import { Project, SavedStyle, Variant } from '../types';
-import { parseImport, parseStyles } from './projectSchema';
 
 const MAX_IMPORT_MB = 50;
 const MAX_IMPORT_BYTES = MAX_IMPORT_MB * 1024 * 1024;
@@ -12,6 +11,12 @@ const cleanPath = (path: string) =>
 
 const slug = (text: string) =>
     text.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-+|-+$/g, '').slice(0, 60);
+
+// The schema is only needed to check an imported file
+const loadSchema = () => import('./projectSchema');
+
+// Loaded when the first ZIP is made
+const createZip = async () => new (await import('jszip')).default();
 
 function addFiles(zip: JSZip, variant: Variant) {
     const used = new Set<string>();
@@ -25,14 +30,14 @@ function addFiles(zip: JSZip, variant: Variant) {
 }
 
 export const downloadVariantAsZip = async (variant: Variant) => {
-    const zip = new JSZip();
+    const zip = await createZip();
     addFiles(zip, variant);
     const content = await zip.generateAsync({ type: "blob" });
     saveAs(content, `${slug(variant.name) || 'variant'}-${variant.id}.zip`);
 };
 
 export const downloadProjectAsZip = async (project: Project) => {
-    const zip = new JSZip();
+    const zip = await createZip();
     const root = zip.folder(slug(project.title) || 'project')!;
 
     // The number keeps folders apart when designs share a name
@@ -72,7 +77,7 @@ export const exportAllProjects = (projects: Project[]) => {
 
 export const importProjectsFromJson = async (file: File): Promise<Project[]> => {
     if (file.size > MAX_IMPORT_BYTES) throw new Error(`The file is larger than ${MAX_IMPORT_MB} MB.`);
-    return parseImport(await file.text());
+    return (await loadSchema()).parseImport(await file.text());
 };
 
 export const exportStyles = (styles: SavedStyle[]) => {
@@ -82,5 +87,5 @@ export const exportStyles = (styles: SavedStyle[]) => {
 
 export const importStylesFromJson = async (file: File): Promise<SavedStyle[]> => {
     if (file.size > MAX_IMPORT_BYTES) throw new Error(`The file is larger than ${MAX_IMPORT_MB} MB.`);
-    return parseStyles(await file.text());
+    return (await loadSchema()).parseStyles(await file.text());
 };

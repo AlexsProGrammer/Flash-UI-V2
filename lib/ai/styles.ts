@@ -6,7 +6,7 @@
 */
 
 import { FileAsset, LayoutType, StyleSpec, Variant } from '../../types';
-import { LAYOUT_TYPES } from '../projectSchema';
+import { LAYOUT_TYPES } from '../projectDefaults';
 
 export const LAYOUT_NOTES: Record<LayoutType, string> = {
     'editorial': 'Columns and rules, a strong headline hierarchy and a clear reading order.',

@@ -6,7 +6,8 @@
 import { GenerateContentParameters, GenerateContentResponse, GoogleGenAI, Schema, Type } from "@google/genai";
 import { z } from 'zod';
 import { FileAsset, GenerationSettings, StyleSpec } from '../../types';
-import { LAYOUT_TYPES, styleSpecSchema } from '../projectSchema';
+import { LAYOUT_TYPES } from '../projectDefaults';
+import { styleSpecSchema } from '../projectSchema';
 import { DEFAULT_MODEL, TITLE_MODEL, migrateModelId } from '../../config/models';
 import { toInlineData } from './images';
 import { AiError, toAiError } from './errors';
