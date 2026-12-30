@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
 */
 
-import React, { useState, useRef } from 'react';
+import React, { useState, useRef, useEffect } from 'react';
 import { useProjectStore } from '../../store';
 import { ProjectTabs } from './ProjectTabs';
 import { InputDeck } from './InputDeck';
@@ -14,7 +14,7 @@ import { Variant } from '../../types';
 import { showSuccess } from '../../utils/toastNotifications';
 import { requireApiKey, startNewVariant } from '../../lib/ai/jobs';
 import { useAttachedImages } from '../useAttachedImages';
-import { RANDOM_STYLES } from '../../constants';
+import { pickRandomStyles } from '../../lib/projectSchema';
 import { downloadProjectAsZip, exportProjectAsJson } from '../../lib/export';
 
 export const Dashboard = () => {
@@ -27,7 +27,9 @@ export const Dashboard = () => {
     const [showNewDesignModal, setShowNewDesignModal] = useState(false);
     
     // New Design Modal State
-    const [newDesignTitle, setNewDesignTitle] = useState("New Style");
+    const [newDesignTitle, setNewDesignTitle] = useState("");
+    // Null while the project prompt is used unchanged
+    const [newDesignPrompt, setNewDesignPrompt] = useState<string | null>(null);
     const [newDesignName, setNewDesignName] = useState("");
     const [newDesignInstructions, setNewDesignInstructions] = useState("");
     const {
@@ -38,6 +40,16 @@ export const Dashboard = () => {
 
     const activeProject = activeProjectId ? projects[activeProjectId] : null;
     const hasVariants = activeProject && Object.keys(activeProject.variants).length > 0;
+
+    // A changed prompt belongs to the project it was typed for
+    useEffect(() => setNewDesignPrompt(null), [activeProjectId]);
+
+    const usedStyles = () => Object.values(activeProject?.variants ?? {}).map(v => (v as Variant).styleDirective);
+
+    const openNewDesignModal = () => {
+        setNewDesignTitle(pickRandomStyles(1, usedStyles())[0]);
+        setShowNewDesignModal(true);
+    };
 
     const handleImageUploadClick = () => {
         imageInputRef.current?.click();
@@ -82,11 +94,12 @@ export const Dashboard = () => {
             styleDirective: newDesignTitle,
             name: newDesignName,
             instructions: newDesignInstructions,
+            prompt: newDesignPrompt ?? undefined,
             images: attachedImages
         });
 
         if (succeeded) {
-            setNewDesignTitle("New Style");
+            setNewDesignPrompt(null);
             setNewDesignName("");
             setNewDesignInstructions("");
             clearAttachedImages();
@@ -94,7 +107,7 @@ export const Dashboard = () => {
     };
 
     const randomizeNewDesignTitle = () => {
-        setNewDesignTitle(RANDOM_STYLES[Math.floor(Math.random() * RANDOM_STYLES.length)]);
+        setNewDesignTitle(pickRandomStyles(1, [...usedStyles(), newDesignTitle])[0]);
     };
 
     return (
@@ -173,7 +186,7 @@ export const Dashboard = () => {
                                 ))}
 
                                 <button 
-                                    onClick={() => setShowNewDesignModal(true)}
+                                    onClick={openNewDesignModal}
                                     className="h-[320px] rounded-xl border border-dashed border-white/10 hover:border-white/30 bg-white/5 hover:bg-white/10 flex flex-col items-center justify-center gap-4 transition-all group"
                                 >
                                     <div className="w-12 h-12 rounded-full bg-white/5 flex items-center justify-center group-hover:scale-110 transition-transform">
@@ -208,7 +221,7 @@ export const Dashboard = () => {
             {/* Create Design Modal */}
             {showNewDesignModal && (
                 <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-sm p-4 animate-in fade-in duration-200">
-                    <div className="bg-[#18181b] border border-white/10 rounded-2xl w-full max-w-md p-6 shadow-2xl scale-100 animate-in zoom-in-95 duration-200">
+                    <div className="bg-[#18181b] border border-white/10 rounded-2xl w-full max-w-md max-h-full overflow-y-auto p-6 shadow-2xl scale-100 animate-in zoom-in-95 duration-200">
                         <div className="flex items-center justify-between mb-6 border-b border-white/5 pb-4">
                             <h3 className="text-lg font-bold text-white">Create New Design</h3>
                             <button onClick={() => setShowNewDesignModal(false)} className="text-white/40 hover:text-white">
@@ -217,6 +230,15 @@ export const Dashboard = () => {
                         </div>
                         
                         <div className="space-y-4">
+                            <div>
+                                <label className="text-[10px] uppercase text-white/40 font-bold tracking-wider mb-2 block">Prompt</label>
+                                <textarea
+                                    value={newDesignPrompt ?? activeProject?.prompt ?? ''}
+                                    onChange={(e) => setNewDesignPrompt(e.target.value)}
+                                    className="w-full bg-black/20 border border-white/10 rounded px-3 py-2 text-xs text-white outline-none focus:border-indigo-500/50 min-h-[60px]"
+                                    placeholder="What should this design be?"
+                                ></textarea>
+                            </div>
                             <div>
                                 <label className="text-[10px] uppercase text-white/40 font-bold tracking-wider mb-2 block">Style Directive</label>
                                 <div className="flex gap-2">

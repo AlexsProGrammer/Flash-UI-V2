@@ -10,15 +10,14 @@ import { FileAsset, GenerationSettings, PendingRequest, Project, Variant } from 
 import { generateId } from '../../utils';
 import { showError, showInfo, showSuccess } from '../../utils/toastNotifications';
 import { AiError, toAiError } from './errors';
+import {
+    FULL_BUILD_INSTRUCTION, RESTYLE_INSTRUCTION, SIMPLER_NOTE, buildBrief, generatePrompt
+} from './prompts';
 import { aiService, KeyTestResult } from './service';
 
 export type { AvailableModel, KeyTestResult } from './service';
 
 export const testKey = (apiKey: string): Promise<KeyTestResult> => aiService.testKey(apiKey);
-
-const RESTYLE_INSTRUCTION = 'Re-imagine this entire interface in the requested style. Change layout, colors, fonts, and vibes completely.';
-const FULL_BUILD_INSTRUCTION = 'Refactor this code into a fully featured, production-ready application. Expand functionality, add responsive design, improve styling, and ensure accessibility. Add navigation, footer, and proper layout structure. Ensure the design is visually stunning.';
-const SIMPLER_NOTE = 'The previous reply was too long and got cut off. Make a simpler, more compact version: less code, fewer sections and shorter mock data.';
 
 const MAX_PARALLEL = 3;
 const RETRY_DELAYS = [2000, 6000];
@@ -48,6 +47,7 @@ interface Task {
     request: PendingRequest;
     run: (context: {
         apiKey: string;
+        project: Project;
         variant: Variant;
         signal: AbortSignal;
         /** Set after a cut-off reply */
@@ -166,9 +166,10 @@ async function execute(projectId: string, variantId: string, task: Task, simpler
 
         const files = await withRetry(
             () => {
+                const project = store().projects[projectId];
                 const variant = findVariant(projectId, variantId)!;
                 const apiKey = store().settings.apiKeys.gemini?.trim() ?? '';
-                return task.run({ apiKey, variant, signal, simpler });
+                return task.run({ apiKey, project, variant, signal, simpler });
             },
             signal,
             error => progress(`// ${error.kind === 'rate' ? 'Too many requests.' : error.message} Trying again shortly...`)
@@ -213,27 +214,14 @@ export function cancelVariant(projectId: string, variantId: string) {
     else store().setVariantError(projectId, variantId, { kind: 'cancelled', message: new AiError('cancelled').message });
 }
 
-function buildPrompt(project: Project, styleDirective: string, settings: GenerationSettings): string {
-    return `
-Create a stunning, high-fidelity UI for: "${project.prompt.trim() || project.title}".
-
-**CONCEPTUAL DIRECTION: ${styleDirective}**
-Interpret this as a physical/material metaphor. Let it drive every design decision — typography, color palette, textures, animations, and layout composition. Commit fully to this aesthetic.
-
-${settings.customInstructions ? `**Additional Instructions:** ${settings.customInstructions}` : ''}
-**Application Type:** ${settings.appType}.
-${settings.theme ? `**Theme:** ${settings.theme} mode.` : ''}
-${settings.colors?.length ? `**Brand Colors:** ${settings.colors.join(', ')}.` : ''}
-    `;
-}
-
-function generationTask(project: Project, styleDirective: string, images?: string[]): Task {
+function generationTask(styleDirective: string, images?: string[]): Task {
     return {
         message: '// Connecting to AI Service...',
         description: 'Initial Generation',
         request: { kind: 'generate', images },
-        run: ({ apiKey, variant, signal, simpler }) => {
-            const prompt = buildPrompt(project, styleDirective, variant.settings);
+        run: ({ apiKey, project, variant, signal, simpler }) => {
+            const brief = buildBrief(project, variant.settings, { prompt: variant.prompt, imageCount: images?.length });
+            const prompt = generatePrompt(brief, styleDirective);
             return aiService.generateCode(
                 simpler ? `${prompt}\n${SIMPLER_NOTE}` : prompt,
                 variant.settings,
@@ -261,12 +249,18 @@ function modificationTask(
         message,
         description,
         request: { kind: 'modify', message, description, instruction, source: from, styleDirective, images },
-        run: ({ apiKey, variant, signal, simpler }) => aiService.modifyCode(
+        run: ({ apiKey, project, variant, signal, simpler }) => aiService.modifyCode(
             source(variant),
             simpler ? `${instruction}\n${SIMPLER_NOTE}` : instruction,
             variant.settings,
             apiKey,
-            { styleDirective, images, signal }
+            {
+                brief: buildBrief(project, variant.settings, { prompt: variant.prompt }),
+                // A restyle request names the new style
+                style: styleDirective ?? variant.styleDirective,
+                restyle: !!styleDirective
+            },
+            { images, signal }
         )
     };
 }
@@ -276,9 +270,8 @@ function retryTask(projectId: string, variantId: string): Task | undefined {
     const stored = tasks.get(jobKey(projectId, variantId));
     if (stored) return stored;
 
-    const project = store().projects[projectId];
     const variant = findVariant(projectId, variantId);
-    if (!project || !variant) return undefined;
+    if (!variant) return undefined;
 
     const request = variant.pendingRequest;
     if (request?.kind === 'modify') {
@@ -295,7 +288,7 @@ function retryTask(projectId: string, variantId: string): Task | undefined {
     }
     // Only a design without files is generated from scratch
     if (variant.currentFiles.length > 0) return undefined;
-    return generationTask(project, variant.styleDirective || variant.name, request?.images);
+    return generationTask(variant.styleDirective || variant.name, request?.images);
 }
 
 export const canRetry = (projectId: string, variantId: string): boolean => !!retryTask(projectId, variantId);
@@ -315,6 +308,8 @@ interface NewVariantOptions {
     styleDirective: string;
     name?: string;
     instructions?: string;
+    /** Replaces the project prompt for this design */
+    prompt?: string;
     images?: string[];
     /** Overrides of the project settings, e.g. from a style card */
     settings?: Partial<GenerationSettings>;
@@ -333,6 +328,7 @@ function addNewVariant(projectId: string, options: NewVariantOptions): Promise<O
         rootId: variantId,
         name: options.name || '',
         styleDirective: options.styleDirective,
+        prompt: options.prompt?.trim() || project.prompt,
         isMain: true,
         history: [],
         historyIndex: -1,
@@ -341,7 +337,7 @@ function addNewVariant(projectId: string, options: NewVariantOptions): Promise<O
         currentFiles: []
     });
 
-    return execute(projectId, variantId, generationTask(project, options.styleDirective, options.images));
+    return execute(projectId, variantId, generationTask(options.styleDirective, options.images));
 }
 
 /** Generates a new design. Resolves to true on success. */
@@ -421,7 +417,8 @@ export async function startDerivedVariant(projectId: string, sourceId: string, o
         case 'fork':
             details = {
                 name: options.name || `Fork of ${source.name}`,
-                settings: { ...source.settings, customInstructions: instruction }
+                styleDirective: source.styleDirective,
+                settings: source.settings
             };
             task = modificationTask({
                 message: '// Forking and Modifying...',
@@ -449,6 +446,7 @@ export async function startDerivedVariant(projectId: string, sourceId: string, o
         case 'full-build':
             details = {
                 name: `${source.name} (Full Build)`,
+                styleDirective: source.styleDirective,
                 settings: source.settings
             };
             task = modificationTask({
@@ -467,6 +465,7 @@ export async function startDerivedVariant(projectId: string, sourceId: string, o
         id: variantId,
         rootId: source.rootId || source.id,
         parentId: source.id,
+        prompt: source.prompt,
         isMain: false,
         history: [],
         historyIndex: -1,

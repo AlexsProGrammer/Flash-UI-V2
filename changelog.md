@@ -3,6 +3,22 @@
 
 All notable changes to the FlashUI project will be documented in this file.
 
+## [0.0.10] - 2026-12-30
+### Added
+- An **Auto** theme, now the default, which leaves light or dark to the AI.
+- Up to 4 brand colors, shown in the order you picked them. The first is the main color.
+- "Create New Design" shows your project prompt, and you can change it for that design.
+
+### Changed
+- Every design request now carries your full brief: prompt, product type, theme, brand colors, project and variant instructions, and the number of reference images.
+- Feedback, forks and Full Build also send the brief and the design's style, and ask the AI to change only what you asked for.
+- "Create New Design" starts with a random style the project doesn't use yet.
+- A custom application type has to be described before you can generate.
+
+### Fixed
+- Forks and Full Builds keep the style label of the original.
+- Variant instructions are still there when you reopen the dialog.
+
 ## [0.0.9] - 2026-12-30
 ### Added
 - Projects, designs and their history are saved automatically in your browser and are back after a reload. Your API key is not part of the saved data.

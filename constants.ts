@@ -69,3 +69,13 @@ export const RANDOM_STYLES = [
     "Iridescent Soap Film",
     "Velvet Shadow Depth",
 ];
+export const APP_TYPE_LABELS = {
+    landing_page: 'Landing page',
+    dashboard: 'SaaS dashboard',
+    mobile_app: 'Mobile app',
+    ecommerce: 'E-commerce',
+    blog: 'Blog / content',
+    custom: 'Custom application...'
+} as const;
+
+export const MAX_BRAND_COLORS = 4;

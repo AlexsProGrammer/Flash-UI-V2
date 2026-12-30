@@ -12,18 +12,10 @@ import { cn } from '../../utils';
 import { showSuccess, showError } from '../../utils/toastNotifications';
 import { startBrief } from '../../lib/ai/jobs';
 import { useAttachedImages } from '../useAttachedImages';
-import { RANDOM_STYLES, INITIAL_PLACEHOLDERS } from '../../constants';
+import { APP_TYPE_LABELS, INITIAL_PLACEHOLDERS, MAX_BRAND_COLORS, RANDOM_STYLES } from '../../constants';
 import { importProjectsFromJson } from '../../lib/export';
+import { AppType } from '../../types';
 import { convertModelsObjectToArray } from '../../utils/validateModels';
-
-const APP_TYPES = [
-    { id: 'landing_page', label: 'Landing Page' },
-    { id: 'dashboard', label: 'SaaS Dashboard' },
-    { id: 'mobile_app', label: 'Mobile App' },
-    { id: 'ecommerce', label: 'E-Commerce' },
-    { id: 'blog', label: 'Blog / Content' },
-    { id: 'custom', label: 'Custom Application...' }
-];
 
 const DEFAULT_COLORS = [
     '#ffffff', '#000000', '#ef4444', '#f97316', '#f59e0b', '#84cc16', 
@@ -117,22 +109,28 @@ export const InputDeck = () => {
 
     if (!activeProject) return <div className="text-white/30 p-10">No project selected</div>;
 
+    const { appType, customAppType, theme: savedTheme, colors = [] } = activeProject.globalSettings;
+    const theme = savedTheme === 'system' ? 'auto' : savedTheme;
+    const missingCustomType = appType === 'custom' && !customAppType?.trim();
+    const canGenerate = !!activeProject.prompt.trim() && !missingCustomType;
+
     const handleRandomizeStyle = (cardId: string) => {
         const randomStyle = RANDOM_STYLES[Math.floor(Math.random() * RANDOM_STYLES.length)];
         updateCardConfig(activeProject.id, cardId, { styleDirective: randomStyle });
     };
 
     const handleGenerate = () => {
-        if (!activeProject.prompt.trim()) return;
+        if (!canGenerate) return;
         setViewMode('dashboard');
         startBrief(activeProject.id, attachedImages);
     };
 
     const toggleColor = (color: string) => {
-        const currentColors = activeProject.globalSettings.colors || [];
-        const newColors = currentColors.includes(color) 
-            ? currentColors.filter(c => c !== color)
-            : [color]; 
+        // The order matters: the first color is the main one
+        const newColors = colors.includes(color)
+            ? colors.filter(c => c !== color)
+            : [...colors, color];
+        if (newColors.length > MAX_BRAND_COLORS) return;
         updateProjectSettings(activeProject.id, { colors: newColors });
     };
 
@@ -242,10 +240,14 @@ export const InputDeck = () => {
                             </select>
                         </div>
 
+                        {missingCustomType && (
+                            <span className="ml-auto mr-3 text-xs text-amber-300/80">Describe your custom app type in Configuration</span>
+                        )}
+
                         <button 
                             onClick={handleGenerate}
                             className="bg-white text-black px-8 py-2.5 rounded-full font-bold text-sm flex items-center gap-2 hover:bg-gray-200 hover:scale-105 transition-all shadow-[0_0_20px_rgba(255,255,255,0.3)] disabled:opacity-50 disabled:cursor-not-allowed disabled:shadow-none"
-                            disabled={!activeProject.prompt.trim()}
+                            disabled={!canGenerate}
                         >
                             <Sparkles size={16} />
                             Generate Variants
@@ -258,28 +260,33 @@ export const InputDeck = () => {
                             <div>
                                 <label className="text-[10px] uppercase text-white/40 font-bold tracking-wider mb-2 block">Application Type</label>
                                 <div className="grid grid-cols-2 gap-2 mb-3">
-                                    {APP_TYPES.map(type => (
+                                    {(Object.keys(APP_TYPE_LABELS) as AppType[]).map(type => (
                                         <button
-                                            key={type.id}
-                                            onClick={() => updateProjectSettings(activeProject.id, { appType: type.id as any })}
+                                            key={type}
+                                            onClick={() => updateProjectSettings(activeProject.id, { appType: type })}
                                             className={cn(
                                                 "text-left text-xs px-3 py-2 rounded border transition-all truncate",
-                                                activeProject.globalSettings.appType === type.id
+                                                appType === type
                                                     ? "bg-indigo-500/20 border-indigo-500/50 text-indigo-200"
                                                     : "bg-white/5 border-white/5 text-white/60 hover:bg-white/10"
                                             )}
                                         >
-                                            {type.label}
+                                            {APP_TYPE_LABELS[type]}
                                         </button>
                                     ))}
                                 </div>
-                                {activeProject.globalSettings.appType === 'custom' && (
+                                {appType === 'custom' && (
                                     <input 
                                         type="text"
                                         placeholder="e.g. CRM, Music Player, Game..."
-                                        value={activeProject.globalSettings.customAppType || ''}
+                                        required
+                                        aria-label="Custom application type"
+                                        value={customAppType || ''}
                                         onChange={(e) => updateProjectSettings(activeProject.id, { customAppType: e.target.value })}
-                                        className="w-full bg-black/20 border border-white/10 rounded px-3 py-2 text-xs text-white outline-none focus:border-indigo-500/50"
+                                        className={cn(
+                                            "w-full bg-black/20 border rounded px-3 py-2 text-xs text-white outline-none focus:border-indigo-500/50",
+                                            missingCustomType ? "border-amber-400/50" : "border-white/10"
+                                        )}
                                     />
                                 )}
                             </div>
@@ -287,32 +294,49 @@ export const InputDeck = () => {
                                 <div>
                                     <label className="text-[10px] uppercase text-white/40 font-bold tracking-wider mb-2 block">Theme Mode</label>
                                     <div className="flex bg-white/5 p-1 rounded-lg inline-flex">
-                                        {['dark', 'light'].map(theme => (
+                                        {(['auto', 'light', 'dark'] as const).map(option => (
                                             <button
-                                                key={theme}
-                                                onClick={() => updateProjectSettings(activeProject.id, { theme: theme as any })}
+                                                key={option}
+                                                onClick={() => updateProjectSettings(activeProject.id, { theme: option })}
                                                 className={cn(
                                                     "px-4 py-1.5 rounded text-xs capitalize transition-all",
-                                                    activeProject.globalSettings.theme === theme 
+                                                    theme === option
                                                         ? "bg-white/10 text-white shadow-sm" 
                                                         : "text-white/40 hover:text-white"
                                                 )}
                                             >
-                                                {theme}
+                                                {option}
                                             </button>
                                         ))}
                                     </div>
                                 </div>
                                 <div>
-                                    <label className="text-[10px] uppercase text-white/40 font-bold tracking-wider mb-2 block">Brand Colors</label>
+                                    <label className="text-[10px] uppercase text-white/40 font-bold tracking-wider mb-2 block">Brand Colors (up to {MAX_BRAND_COLORS})</label>
+                                    {colors.length > 0 && (
+                                        <div className="flex flex-wrap gap-2 mb-3">
+                                            {colors.map((color, index) => (
+                                                <button
+                                                    key={color}
+                                                    onClick={() => toggleColor(color)}
+                                                    className="flex items-center gap-1.5 bg-white/5 hover:bg-white/10 border border-white/10 rounded-full pl-1 pr-2 py-1 text-[10px] text-white/60"
+                                                    title={`Remove ${color}`}
+                                                >
+                                                    <span className="w-4 h-4 rounded-full border border-white/20" style={{ backgroundColor: color }} />
+                                                    {index + 1}{index === 0 && ' · Main'}
+                                                    <X size={10} />
+                                                </button>
+                                            ))}
+                                        </div>
+                                    )}
                                     <div className="flex flex-wrap gap-2">
                                         {DEFAULT_COLORS.concat(customColors).map(color => (
                                             <div key={color} className="relative group">
                                                 <button
                                                     onClick={() => toggleColor(color)}
+                                                    disabled={colors.length >= MAX_BRAND_COLORS && !colors.includes(color)}
                                                     className={cn(
-                                                        "w-6 h-6 rounded-full border transition-all",
-                                                        activeProject.globalSettings.colors?.includes(color)
+                                                        "w-6 h-6 rounded-full border transition-all disabled:cursor-not-allowed",
+                                                        colors.includes(color)
                                                             ? "border-white scale-110 shadow-lg"
                                                             : "border-transparent opacity-70 hover:opacity-100 hover:scale-110"
                                                     )}
@@ -468,6 +492,7 @@ export const InputDeck = () => {
                                 <textarea 
                                     className="w-full bg-black/20 border border-white/10 rounded px-3 py-2 text-xs text-white outline-none focus:border-indigo-500/50 min-h-[80px]"
                                     placeholder="Add extra instructions for this variant (e.g. 'Use heavy shadows')"
+                                    value={activeProject.cardConfigs.find(c => c.id === configCardId)?.settings?.customInstructions || ''}
                                     onChange={(e) => updateCardConfig(activeProject.id, configCardId!, { settings: { ...activeProject.cardConfigs.find(c => c.id === configCardId)?.settings, customInstructions: e.target.value } })}
                                 ></textarea>
                             </div>

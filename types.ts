@@ -7,7 +7,8 @@ import type { AiErrorKind } from './lib/ai/errors';
 
 export type AiProvider = 'gemini' | 'openrouter' | 'local';
 export type DeviceType = 'desktop' | 'tablet' | 'mobile';
-export type ThemeMode = 'light' | 'dark' | 'system';
+/** 'system' is only found in old projects and means the same as 'auto' */
+export type ThemeMode = 'auto' | 'light' | 'dark' | 'system';
 export type AppType = 'landing_page' | 'dashboard' | 'mobile_app' | 'ecommerce' | 'blog' | 'custom';
 export type Framework = 'vanilla' | 'react' | 'vue';
 
@@ -70,6 +71,8 @@ export interface Variant {
   rootId?: string; // The ID of the original design this variant belongs to
   name: string; // e.g. "Kinetic Silhouette Balance"
   styleDirective?: string; // e.g. "Minimalist"
+  /** The prompt this design was made from. Older designs use the project's. */
+  prompt?: string;
   thumbnail?: string;
   currentFiles: FileAsset[];
   activeFileName?: string; // Currently focused file in editor

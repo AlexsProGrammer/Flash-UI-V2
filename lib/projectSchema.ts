@@ -21,12 +21,13 @@ export const DEFAULT_GEN_SETTINGS: GenerationSettings = {
     provider: 'gemini',
     appType: 'landing_page',
     framework: 'vanilla',
-    theme: 'dark',
+    theme: 'auto',
     colors: []
 };
 
-export function pickRandomStyles(count: number): string[] {
-    const shuffled = [...RANDOM_STYLES].sort(() => Math.random() - 0.5);
+export function pickRandomStyles(count: number, exclude: (string | undefined)[] = []): string[] {
+    const unused = RANDOM_STYLES.filter(style => !exclude.includes(style));
+    const shuffled = (unused.length >= count ? unused : [...RANDOM_STYLES]).sort(() => Math.random() - 0.5);
     return shuffled.slice(0, count);
 }
 
@@ -82,7 +83,7 @@ const settingsShape = {
     appType: z.enum(['landing_page', 'dashboard', 'mobile_app', 'ecommerce', 'blog', 'custom']),
     customAppType: z.string().optional(),
     framework: z.enum(['vanilla', 'react', 'vue']),
-    theme: z.enum(['light', 'dark', 'system']),
+    theme: z.enum(['auto', 'light', 'dark', 'system']),
     colors: z.array(z.string()).optional(),
     customInstructions: z.string().optional()
 };
@@ -134,6 +135,7 @@ const variant = z.object({
     rootId: z.string().optional(),
     name: z.string().default(''),
     styleDirective: z.string().optional(),
+    prompt: z.string().optional(),
     thumbnail: z.string().optional(),
     currentFiles: z.array(file).default([]),
     activeFileName: z.string().optional(),
