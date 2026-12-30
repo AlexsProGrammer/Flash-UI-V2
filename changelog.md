@@ -3,6 +3,20 @@
 
 All notable changes to the FlashUI project will be documented in this file.
 
+## [0.0.18] - 2026-12-30
+### Security
+- `GEMINI_API_KEY` is no longer copied into the JavaScript. The Vite server (`pnpm dev`, `pnpm preview`) or nginx (Docker) adds it to requests under `/api/gemini/`. A key entered in Settings still goes straight to Google.
+- The proxy accepts only `GET` and `POST` below `/v1beta/models` from the app itself. Other websites and generated previews are refused.
+- nginx sends the security headers with CSS and JavaScript files too.
+
+**If you shared an image or a build made with an earlier version and a key, create a new key and delete the old one.**
+
+### Changed
+- Docker reads the key when the container starts, not when the image is built. After changing it, run `docker compose up -d`; no rebuild is needed.
+- Settings shows whether the server key or your own key is in use.
+- `index.html` is sent with `Cache-Control: no-cache`, so updates show up at once.
+- A build on a plain static host has no server key. Enter a key in Settings there.
+
 ## [0.0.17] - 2026-12-30
 ### Added
 - A phone layout. Below 768 px the editor sidebar is a drawer over the preview, closed at first, the inspector sits below the page, and the split view stacks code and preview. Below 640 px **Generate** has its own row, settings use one column and only the project tabs scroll.

@@ -6,10 +6,8 @@ WORKDIR /app
 COPY package.json pnpm-lock.yaml ./
 RUN corepack enable && pnpm install --frozen-lockfile
 
-# Build the static app with the Gemini key available at build time.
+# Build the static app. No key is needed, or allowed, at build time.
 COPY . .
-ARG GEMINI_API_KEY
-ENV GEMINI_API_KEY=${GEMINI_API_KEY}
 RUN pnpm build
 
 FROM nginxinc/nginx-unprivileged:1.27-alpine AS runtime
@@ -17,7 +15,14 @@ FROM nginxinc/nginx-unprivileged:1.27-alpine AS runtime
 # Use a writable app directory instead of removing protected default files.
 WORKDIR /usr/share/nginx/html
 COPY --from=builder /app/dist ./
-COPY docker/nginx/default.conf /etc/nginx/conf.d/default.conf
+COPY docker/nginx/default.conf.template /etc/nginx/templates/
+COPY docker/nginx/security-headers.conf /etc/nginx/
+
+# The key is passed when the container starts and filled into the template then.
+# Empty here, so that the config is also valid without one.
+ENV GEMINI_API_KEY="" \
+    NGINX_ENVSUBST_FILTER="^(GEMINI_API_KEY|NGINX_LOCAL_RESOLVERS)$" \
+    NGINX_ENTRYPOINT_LOCAL_RESOLVERS=1
 
 EXPOSE 3000
 

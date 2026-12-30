@@ -47,7 +47,7 @@ export const ApiKeyWarning = () => {
 
                     <div className="bg-blue-500/5 border border-blue-500/20 rounded-lg p-3">
                         <p className="text-xs text-blue-200">
-                            💡 <strong>Tip:</strong> You can also set the <code className="bg-black/20 px-1.5 py-0.5 rounded text-xs">GEMINI_API_KEY</code> environment variable for development.
+                            💡 <strong>Tip:</strong> You can also set the <code className="bg-black/20 px-1.5 py-0.5 rounded text-xs">GEMINI_API_KEY</code> environment variable on the server that runs the app. It stays there.
                         </p>
                     </div>
                 </div>

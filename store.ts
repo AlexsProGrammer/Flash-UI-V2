@@ -104,6 +104,8 @@ interface ProjectStore extends AppState {
 // Settings Actions
     updateSettings: (updates: Partial<GlobalSettings>) => void;
     setApiKey: (provider: 'gemini' | 'openrouter', key: string) => void;
+    /** Once the server has said whether it has a key */
+    refreshGeminiKey: () => void;
     updateModels: (models: Record<string, string>) => void;
     toggleSettingsModal: (isOpen: boolean) => void;
 
@@ -664,6 +666,12 @@ export const useProjectStore = create<ProjectStore>()(persist((set, get) => ({
         if (provider === 'openrouter') localStorage.setItem('flashui_openrouter_key', key);
         set(produce((state: AppState) => {
             state.settings.apiKeys[provider] = provider === 'gemini' ? getGeminiApiKey() : key;
+        }));
+    },
+
+    refreshGeminiKey: () => {
+        set(produce((state: AppState) => {
+            state.settings.apiKeys.gemini = getGeminiApiKey();
         }));
     },
 

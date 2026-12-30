@@ -1,0 +1,98 @@
+# Filled in at container start. Only ${GEMINI_API_KEY} and ${NGINX_LOCAL_RESOLVERS}
+# are replaced, so nginx variables such as $uri stay as they are.
+
+# The proxy answers the app only. A browser sends Origin with every POST, and it
+# must name the host that was asked. Sandboxed previews send "null".
+map "$http_origin|$http_host" $own_origin {
+    default                     0;
+    "~^\|"                      1;
+    "~^https?://([^/|]+)\|\1$"  1;
+}
+
+# Set by the browser on localhost and over HTTPS
+map $http_sec_fetch_site $own_site {
+    default       0;
+    ""            1;
+    "same-origin" 1;
+    "none"        1;
+}
+
+server {
+    listen 3000;
+    server_name _;
+
+    root /usr/share/nginx/html;
+    index index.html;
+
+    # A location with its own add_header inherits none, so each one includes this
+    include /etc/nginx/security-headers.conf;
+
+    location / {
+        try_files $uri /index.html;
+    }
+
+    # Asked for after every update, because it names the current asset files
+    location = /index.html {
+        include /etc/nginx/security-headers.conf;
+        add_header Cache-Control "no-cache" always;
+    }
+
+    # Tells the app whether this server has a key. The key itself is never sent.
+    location = /config.json {
+        include /etc/nginx/security-headers.conf;
+        add_header Cache-Control "no-store" always;
+        default_type application/json;
+
+        set $gemini_key "${GEMINI_API_KEY}";
+        if ($gemini_key = "") {
+            return 200 '{"serverKey":false}';
+        }
+        return 200 '{"serverKey":true}';
+    }
+
+    location ^~ /api/gemini/ {
+        location ~ ^/api/gemini/v1beta/models(/|$) {
+            set $gemini_key "${GEMINI_API_KEY}";
+            if ($gemini_key = "") { return 404; }
+            if ($request_method !~ ^(GET|POST)$) { return 405; }
+            if ($own_origin = 0) { return 403; }
+            if ($own_site = 0) { return 403; }
+
+            # A variable makes nginx look the address up again when it changes
+            resolver ${NGINX_LOCAL_RESOLVERS} valid=300s ipv6=off;
+            set $google generativelanguage.googleapis.com;
+            rewrite ^/api/gemini(/.*)$ $1 break;
+            proxy_pass https://$google;
+
+            proxy_http_version 1.1;
+            proxy_set_header Host $google;
+            proxy_set_header Connection "";
+            proxy_set_header x-goog-api-key $gemini_key;
+            proxy_set_header Authorization "";
+            proxy_set_header Cookie "";
+            proxy_set_header Origin "";
+            proxy_set_header Referer "";
+            proxy_hide_header Access-Control-Allow-Origin;
+
+            proxy_ssl_server_name on;
+            proxy_ssl_verify on;
+            proxy_ssl_verify_depth 3;
+            proxy_ssl_trusted_certificate /etc/ssl/certs/ca-certificates.crt;
+
+            # Streamed replies arrive piece by piece, and images are large
+            proxy_buffering off;
+            client_max_body_size 25m;
+            proxy_read_timeout 300s;
+            proxy_send_timeout 300s;
+        }
+
+        return 404;
+    }
+
+    location ~* \.(js|css|png|jpg|jpeg|gif|ico|svg|webp|woff|woff2)$ {
+        include /etc/nginx/security-headers.conf;
+        expires 7d;
+        add_header Cache-Control "public, max-age=604800, immutable";
+        try_files $uri =404;
+    }
+}

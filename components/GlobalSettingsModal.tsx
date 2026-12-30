@@ -9,7 +9,7 @@ import { useShallow } from 'zustand/react/shallow';
 import { Key, Check, Zap, Plus } from 'lucide-react';
 import { showError, showSuccess } from '../utils/toastNotifications';
 import { convertModelsArrayToObject, isValidModelId } from '../utils/validateModels';
-import { getEnvGeminiKey, getStoredGeminiKey } from '../utils/validateApiKey';
+import { PROXY_KEY, getStoredGeminiKey, hasServerKey } from '../utils/validateApiKey';
 import { AI_MODELS, migrateModelId } from '../config/models';
 import { Dialog } from './ui/Dialog';
 import { testKey, KeyTestResult } from '../lib/ai/jobs';
@@ -29,7 +29,7 @@ const SettingsDialog = () => {
             toggleSettingsModal: s.toggleSettingsModal,
         }))
     );
-    const envKey = getEnvGeminiKey();
+    const serverKey = hasServerKey();
     const storedKey = getStoredGeminiKey();
     const [geminiKey, setGeminiKey] = useState(storedKey);
     const [keyError, setKeyError] = useState<string | null>(null);
@@ -61,7 +61,7 @@ const SettingsDialog = () => {
     };
 
     const handleTestKey = async () => {
-        const key = geminiKey.trim() || envKey;
+        const key = geminiKey.trim() || (serverKey ? PROXY_KEY : '');
         if (!key) {
             setKeyError('API Key is required');
             return;
@@ -72,10 +72,10 @@ const SettingsDialog = () => {
         if (run === testRun.current) setTestResult(result);
     };
 
-    const handleUseEnvKey = () => {
+    const handleUseServerKey = () => {
         setApiKey('gemini', '');
         handleKeyChange('');
-        showSuccess('Using the key from the environment');
+        showSuccess('Using the server key');
     };
 
     const toggleModel = (id: string, name: string) => {
@@ -104,7 +104,7 @@ const SettingsDialog = () => {
     };
 
     const handleSave = () => {
-        if (!geminiKey.trim() && !envKey) {
+        if (!geminiKey.trim() && !serverKey) {
             setKeyError('API Key is required');
             setActiveTab('api');
             return;
@@ -184,20 +184,20 @@ const SettingsDialog = () => {
                                     className={`w-full bg-black/20 border rounded px-3 py-2 text-sm text-white outline-none focus:border-indigo-500/50 transition-colors ${
                                         keyError ? 'border-red-500/50 focus:border-red-500/50' : 'border-white/10'
                                     }`}
-                                    placeholder={envKey ? 'Leave empty to use the environment key' : 'Paste your API key'}
+                                    placeholder={serverKey ? 'Leave empty to use the server key' : 'Paste your API key'}
                                 />
                                 {keyError ? (
                                     <p className="text-[10px] text-red-400 mt-2">⚠️ {keyError}</p>
                                 ) : (
                                     <p className="text-[10px] text-white/60 mt-2">
-                                        Active: {storedKey ? 'the key saved in Settings' : envKey ? 'the key from the environment' : 'no key yet'}. Keys saved here stay in your browser.
+                                        {storedKey ? 'Using your own key' : serverKey ? 'Using the server key' : 'No key yet'}. Keys saved here stay in your browser.
                                     </p>
                                 )}
                                 <div className="flex flex-wrap items-center gap-3 mt-3">
                                     {testButton}
-                                    {envKey && storedKey && (
-                                        <button type="button" onClick={handleUseEnvKey} className="text-xs text-white/60 hover:text-white underline">
-                                            Use env key
+                                    {serverKey && storedKey && (
+                                        <button type="button" onClick={handleUseServerKey} className="text-xs text-white/60 hover:text-white underline">
+                                            Use server key
                                         </button>
                                     )}
                                     {testMessage}

@@ -64,7 +64,7 @@ cd Flash-UI-V2
 pnpm install
 
 # Set your Gemini API key
-# Edit .env.local and add your key, or configure it in the app's settings
+# Add GEMINI_API_KEY=your_key_here to .env.local, or enter a key in the app's settings
 ```
 
 ### Running Locally
@@ -103,7 +103,17 @@ docker compose down
 Notes:
 - This setup runs Nginx as a non-root user on internal port `3000` and maps it to host port `7654`.
 - The Compose service uses `read_only`, `tmpfs`, `cap_drop`, and `no-new-privileges` for tighter runtime security.
-- Because this is a Vite frontend, `GEMINI_API_KEY` is injected at build time. Rebuild after changing the key.
+- `GEMINI_API_KEY` is read when the container starts. After changing it, run `docker compose up -d` again. No rebuild is needed.
+
+### Where the API key goes
+
+- **`GEMINI_API_KEY`** stays on the server. The app sends its requests to `/api/gemini/`, and the Vite server or nginx adds the key and forwards them to Google.
+- **A key entered in Settings** is stored in your browser and goes straight to Google. It wins over the server key.
+- A build served by another static host has no proxy, so it needs a key from Settings.
+
+> **Before putting the app online:** everyone who can reach it can use the server key. Add a login and a request limit first. Neither is included.
+
+If you ever shared an image or a build made with version 0.0.17 or older and a key, create a new key and delete the old one.
 
 ---
 

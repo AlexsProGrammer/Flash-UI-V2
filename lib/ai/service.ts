@@ -10,6 +10,7 @@ import { LAYOUT_TYPES } from '../projectDefaults';
 import { styleSpecSchema } from '../projectSchema';
 import { DEFAULT_MODEL, TITLE_MODEL, migrateModelId } from '../../config/models';
 import { toInlineData } from './images';
+import { PROXY_KEY } from '../../utils/validateApiKey';
 import { AiError, toAiError } from './errors';
 import { createFileParser, languageOf, mergeFiles } from './fileStream';
 import {
@@ -30,6 +31,11 @@ export type KeyTestResult =
 const BLOCKED_REASONS = ['SAFETY', 'RECITATION', 'BLOCKLIST', 'PROHIBITED_CONTENT', 'SPII', 'IMAGE_SAFETY'];
 
 const text = { type: Type.STRING };
+
+/** The proxy for the server key, or Google directly with a key from Settings. */
+const baseUrl = (apiKey: string) => apiKey === PROXY_KEY
+  ? `${location.origin}/api/gemini`
+  : 'https://generativelanguage.googleapis.com';
 
 /** A schema object with every property required */
 const object = (properties: Record<string, Schema>): Schema =>
@@ -79,7 +85,7 @@ const fileContext = (files: FileAsset[]) =>
 export class AiService {
   private getClient(apiKey: string) {
     // SDK 3.x defaults to v1. Stay on v1beta, which preview models need.
-    return new GoogleGenAI({ apiKey, apiVersion: 'v1beta' });
+    return new GoogleGenAI({ apiKey, apiVersion: 'v1beta', httpOptions: { baseUrl: baseUrl(apiKey) } });
   }
 
   private resolveModel(settings: GenerationSettings): string {
@@ -98,7 +104,7 @@ export class AiService {
     let pageToken = '';
     try {
       do {
-        const url = new URL('https://generativelanguage.googleapis.com/v1beta/models');
+        const url = new URL(`${baseUrl(apiKey.trim())}/v1beta/models`);
         url.searchParams.set('pageSize', '1000');
         if (pageToken) url.searchParams.set('pageToken', pageToken);
 

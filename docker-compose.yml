@@ -3,10 +3,11 @@ services:
     build:
       context: .
       dockerfile: Dockerfile
-      args:
-        GEMINI_API_KEY: ${GEMINI_API_KEY}
     image: flash-ui-v2:latest
     container_name: flash-ui-v2
+    environment:
+      # Read at runtime by the proxy. It never reaches the image or the browser.
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
     ports:
       - "127.0.0.1:7654:3000"
     restart: unless-stopped
@@ -15,6 +16,8 @@ services:
       - /var/cache/nginx
       - /var/run
       - /tmp
+      # The config with the key is written here at startup, and only kept in memory
+      - /etc/nginx/conf.d:uid=101,gid=101
     security_opt:
       - no-new-privileges:true
     cap_drop:
