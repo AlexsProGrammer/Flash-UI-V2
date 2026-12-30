@@ -39,7 +39,7 @@ export class ErrorBoundary extends React.Component<{ children: React.ReactNode }
         return (
             <div role="alert" className="w-full h-full flex flex-col items-center justify-center gap-4 bg-[#09090b] text-white p-6 text-center">
                 <h1 className="text-2xl font-bold">Something went wrong</h1>
-                <p className="text-sm text-white/50 max-w-md break-words">{this.state.error.message}</p>
+                <p className="text-sm text-white/60 max-w-md break-words">{this.state.error.message}</p>
                 <div className="flex gap-3">
                     <button className={BUTTON} onClick={() => window.location.reload()}>Reload</button>
                     <button className={BUTTON} onClick={() => exportProjects().catch(console.error)}>Export my projects</button>

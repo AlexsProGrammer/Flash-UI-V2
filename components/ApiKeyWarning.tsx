@@ -7,6 +7,7 @@ import React, { useEffect, useState } from 'react';
 import { AlertCircle, Settings, Key } from 'lucide-react';
 import { getGeminiApiKey } from '../utils/validateApiKey';
 import { useProjectStore } from '../store';
+import { Dialog } from './ui/Dialog';
 
 export const ApiKeyWarning = () => {
     const [showWarning, setShowWarning] = useState(false);
@@ -21,15 +22,11 @@ export const ApiKeyWarning = () => {
     if (!showWarning) return null;
 
     return (
-        <div className="fixed inset-0 z-[200] flex items-center justify-center bg-black/80 backdrop-blur-sm p-4 animate-in fade-in duration-200">
-            <div className="bg-[#18181b] border border-red-500/30 rounded-2xl w-full max-w-lg p-6 shadow-2xl">
-                <div className="flex items-center gap-3 mb-4">
-                    <div className="w-12 h-12 rounded-full bg-red-500/10 border border-red-500/20 flex items-center justify-center">
-                        <AlertCircle size={24} className="text-red-400" />
-                    </div>
-                    <h3 className="text-lg font-bold text-white">Gemini API Key Required</h3>
-                </div>
-
+        <Dialog
+            role="alertdialog"
+            title={<><AlertCircle size={20} className="text-red-400 shrink-0" /> Gemini API Key Required</>}
+            onClose={() => setShowWarning(false)}
+        >
                 <div className="space-y-4 mb-6">
                     <p className="text-sm text-white/80 leading-relaxed">
                         Flash UI requires a Google Gemini API key to generate UI designs. Without it, the generation features won't work.
@@ -55,7 +52,7 @@ export const ApiKeyWarning = () => {
                     </div>
                 </div>
 
-                <div className="flex justify-end gap-3">
+                <div className="flex flex-wrap justify-end gap-3">
                     <button
                         onClick={() => setShowWarning(false)}
                         className="text-white/60 hover:text-white px-4 py-2 text-sm"
@@ -63,6 +60,7 @@ export const ApiKeyWarning = () => {
                         Dismiss
                     </button>
                     <button
+                        data-autofocus
                         onClick={() => {
                             toggleSettingsModal(true);
                             setShowWarning(false);
@@ -73,7 +71,6 @@ export const ApiKeyWarning = () => {
                         Open Settings
                     </button>
                 </div>
-            </div>
-        </div>
+        </Dialog>
     );
 };

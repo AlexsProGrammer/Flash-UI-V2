@@ -4,11 +4,13 @@
 */
 
 import React, { Suspense, lazy, useEffect } from 'react';
+import { createPortal } from 'react-dom';
 import { Dashboard } from './components/dashboard/Dashboard';
 import { GlobalSettingsModal } from './components/GlobalSettingsModal';
 import { ApiKeyWarning } from './components/ApiKeyWarning';
 import { useProjectStore } from './store';
 import { useStorageStatus, watchOtherTabs } from './lib/storage';
+import { overlayHost } from './lib/overlayHost';
 import { showWarning } from './utils/toastNotifications';
 import { Toaster, toast } from 'sonner';
 
@@ -16,9 +18,9 @@ import { Toaster, toast } from 'sonner';
 const EditorLayout = lazy(() => import('./components/editor/EditorLayout').then(m => ({ default: m.EditorLayout })));
 
 const Loading = ({ children }: { children: React.ReactNode }) => (
-  <div role="status" className="w-full h-full flex items-center justify-center bg-[#09090b] text-sm text-white/40">
-    {children}
-  </div>
+  <main className="w-full h-full flex items-center justify-center bg-[#09090b] text-sm text-white/60">
+    <h1 role="status">{children}</h1>
+  </main>
 );
 
 function App() {
@@ -41,7 +43,7 @@ function App() {
 
   return (
     <>
-      <Toaster position="bottom-right" theme="dark" />
+      {createPortal(<Toaster position="bottom-right" theme="dark" />, overlayHost)}
       {!loaded ? (
         <Loading>Loading your projects...</Loading>
       ) : (

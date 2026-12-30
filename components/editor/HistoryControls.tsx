@@ -10,7 +10,7 @@ import { useShallow } from 'zustand/react/shallow';
 import { canRedo, previousStep } from '../../lib/history';
 import { Variant } from '../../types';
 
-const BUTTON = 'p-2 rounded text-white/40 hover:bg-white/5 hover:text-white transition-all disabled:opacity-30 disabled:pointer-events-none';
+const BUTTON = 'p-2 rounded text-white/60 hover:bg-white/5 hover:text-white transition-all disabled:opacity-30 disabled:pointer-events-none';
 
 export const HistoryControls = ({ projectId, variant }: { projectId: string; variant: Variant }) => {
     const { undo, redo } = useProjectStore(

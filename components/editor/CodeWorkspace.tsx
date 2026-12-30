@@ -16,6 +16,7 @@ import { useStorageStatus } from '../../lib/storage';
 import { showSuccess } from '../../utils/toastNotifications';
 import { languageOf } from '../../lib/ai/fileStream';
 import { HistoryControls } from './HistoryControls';
+import { IconButton } from '../ui/IconButton';
 import { runShortcut } from './useEditorShortcuts';
 
 export const CodeWorkspace = () => {
@@ -59,8 +60,7 @@ export const CodeWorkspace = () => {
         }
     };
 
-    const handleCloseTab = (e: React.MouseEvent, fileName: string) => {
-        e.stopPropagation();
+    const handleCloseTab = (fileName: string) => {
         if (project && variant) {
             toggleFileOpen(project.id, variant.id, fileName, false);
         }
@@ -72,15 +72,15 @@ export const CodeWorkspace = () => {
         }
     };
 
-    if (!variant) return <div className="h-full bg-[#09090b] flex items-center justify-center text-white/30">No Active Variant</div>;
+    if (!variant) return <div className="h-full bg-[#09090b] flex items-center justify-center text-white/60">No Active Variant</div>;
 
     // Empty State
     if (openFiles.length === 0) {
         return (
-            <div className="h-full bg-[#09090b] flex flex-col items-center justify-center text-white/30">
+            <div className="h-full bg-[#09090b] flex flex-col items-center justify-center text-white/60">
                 <FolderOpen size={48} className="mb-4 opacity-50" />
                 <p>No files open</p>
-                <p className="text-xs mt-2 text-white/20">Click on a file in the sidebar to open it</p>
+                <p className="text-xs mt-2 text-white/60">Click on a file in the sidebar to open it</p>
             </div>
         );
     }
@@ -91,23 +91,25 @@ export const CodeWorkspace = () => {
             <div className="flex items-center h-12 border-b border-white/10 bg-[#09090b] px-2 shrink-0">
             <div className="flex-1 min-w-0 flex items-center overflow-x-auto no-scrollbar">
                 {openFiles.map(file => (
-                    <button 
+                    <div
                         key={file.name}
-                        onClick={() => handleTabClick(file.name)}
                         className={cn(
-                            "group flex items-center gap-2 px-3 py-1.5 text-xs font-medium rounded-md transition-all border border-transparent min-w-[100px]",
-                            activeFileName === file.name ? "bg-white/10 text-white border-white/10" : "text-white/40 hover:text-white hover:bg-white/5"
+                            "group flex shrink-0 items-center gap-1 pr-1 text-xs font-medium rounded-md transition-all border border-transparent min-w-[100px]",
+                            activeFileName === file.name ? "bg-white/10 text-white border-white/10" : "text-white/60 hover:text-white hover:bg-white/5"
                         )}
                     >
-                        {file.name.endsWith('.css') ? <FileType size={12} className="text-blue-400" /> : <FileCode size={12} className="text-orange-400" />}
-                        <span className="truncate flex-1 text-left">{file.name}</span>
-                        <span 
-                            onClick={(e) => handleCloseTab(e, file.name)}
-                            className="opacity-0 group-hover:opacity-100 hover:bg-white/20 rounded p-0.5"
+                        <button onClick={() => handleTabClick(file.name)} aria-pressed={activeFileName === file.name} className="flex-1 flex items-center gap-2 pl-3 py-1.5 text-left">
+                            {file.name.endsWith('.css') ? <FileType size={12} className="text-blue-400" /> : <FileCode size={12} className="text-orange-400" />}
+                            <span className="truncate flex-1">{file.name}</span>
+                        </button>
+                        <IconButton
+                            label={`Close ${file.name}`}
+                            onClick={() => handleCloseTab(file.name)}
+                            className="hover-only flex items-center justify-center opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 hover:bg-white/20 rounded p-0.5"
                         >
                             <X size={10} />
-                        </span>
-                    </button>
+                        </IconButton>
+                    </div>
                 ))}
             </div>
             {/* Otherwise the preview toolbar has these */}
@@ -135,14 +137,14 @@ export const CodeWorkspace = () => {
                         }}
                     />
                 ) : (
-                    <div className="flex items-center justify-center h-full text-white/20 text-sm">
+                    <div className="flex items-center justify-center h-full text-white/60 text-sm">
                         Select a file
                     </div>
                 )}
             </div>
 
             {/* Footer Status */}
-            <div className="h-8 border-t border-white/10 flex items-center justify-between px-3 text-[10px] text-white/30">
+            <div className="min-h-8 flex-wrap border-t border-white/10 flex items-center justify-between gap-x-3 px-3 text-[10px] text-white/60">
                 <div className="flex items-center gap-2">
                     {saveState === 'saved' && <><Check size={12} className="text-green-500" /><span>Saved locally</span></>}
                     {saveState === 'saving' && <><Loader2 size={12} className="animate-spin" /><span>Saving...</span></>}

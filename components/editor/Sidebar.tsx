@@ -8,7 +8,7 @@ import { useProjectStore } from '../../store';
 import { useShallow } from 'zustand/react/shallow';
 import { 
     ChevronLeft, Layers, Plus, MoreHorizontal, GitBranch, CheckCircle, Trash2, Edit2, Maximize,
-    File, FileCode, FileType, Monitor, Code, Columns2, Zap, X, Dices, Download, Bookmark, Palette, Shapes
+    File, FileCode, FileType, Monitor, Code, Columns2, Zap, Dices, Download, Bookmark, Palette, Shapes
 } from 'lucide-react';
 import { cn } from '../../utils';
 import { Variant } from '../../types';
@@ -22,8 +22,14 @@ import { SaveStyleDialog } from '../styles/SaveStyleDialog';
 import { StyleAdjust } from '../styles/StyleAdjust';
 import { pickRandomStyles } from '../../lib/projectDefaults';
 import { downloadVariantAsZip } from '../../lib/export';
+import { Dialog } from '../ui/Dialog';
+import { IconButton } from '../ui/IconButton';
 
-export const Sidebar = () => {
+const MENU_ITEM = "w-full text-left px-3 py-2 text-xs text-white/70 hover:bg-white/5 hover:text-white flex items-center gap-2";
+const ICON = "flex items-center justify-center p-1 rounded text-white/60 hover:text-white hover:bg-white/10";
+
+/** `onNavigate` is called when something is chosen that shows in the main area. */
+export const Sidebar = ({ onNavigate }: { onNavigate: () => void }) => {
     const { setViewMode, setActiveVariant, deleteVariant, renameVariant, updateFile, addFile, deleteFile, renameFile, toggleFileOpen, setEditorMode, setActiveFile, editorMode } = useProjectStore(
         useShallow(s => ({
             setViewMode: s.setViewMode,
@@ -81,8 +87,13 @@ export const Sidebar = () => {
     const getVariantDisplayName = variantName;
     const origin = variant ? originLabel(variant, project.variants) : undefined;
 
-    const openSaveStyle = (variantId: string) => {
+    const closeMenu = () => {
+        if (menuOpenId) document.getElementById(`variant-menu-${menuOpenId}`)?.focus();
         setMenuOpenId(null);
+    };
+
+    const openSaveStyle = (variantId: string) => {
+        closeMenu();
         const source = project.variants[variantId];
         if (!source?.currentFiles.length) showError('✕ This design has no files to read a style from.');
         else setSavingStyleOf(variantId);
@@ -93,7 +104,7 @@ export const Sidebar = () => {
         setForkName("");
         setForkInstructions("");
         setForkModalOpen(true);
-        setMenuOpenId(null);
+        closeMenu();
     };
 
     const handleForkVariant = () => {
@@ -112,7 +123,7 @@ export const Sidebar = () => {
     };
 
     const handleFullBuild = (sourceId: string) => {
-        setMenuOpenId(null);
+        closeMenu();
         startDerivedVariant(project.id, sourceId, { kind: 'full-build' });
     };
 
@@ -134,6 +145,7 @@ export const Sidebar = () => {
             if (file && !file.isOpen) toggleFileOpen(project.id, variant.id, fileName, true);
             setActiveFile(project.id, variant.id, fileName);
             if (editorMode === 'preview') setEditorMode('code');
+            onNavigate();
         }
     };
     const handleDeleteFile = (e: React.MouseEvent, fileName: string) => {
@@ -180,28 +192,31 @@ export const Sidebar = () => {
             <div className="p-3 border-b border-white/5 flex justify-center">
                 <div className="flex bg-white/5 p-0.5 rounded-lg w-full">
                     <button 
-                        onClick={() => setEditorMode('preview')}
-                        className={cn("flex-1 flex items-center justify-center gap-1.5 px-1 py-1.5 rounded-md text-xs font-medium transition-all", editorMode === 'preview' ? "bg-white/10 text-white shadow-sm" : "text-white/40 hover:text-white")}
+                        onClick={() => { setEditorMode('preview'); onNavigate(); }}
+                        aria-pressed={editorMode === 'preview'}
+                        className={cn("flex-1 flex items-center justify-center gap-1.5 px-1 py-1.5 rounded-md text-xs font-medium transition-all", editorMode === 'preview' ? "bg-white/10 text-white shadow-sm" : "text-white/60 hover:text-white")}
                     >
                         <Monitor size={14} /> Preview
                     </button>
                     <button 
-                        onClick={() => setEditorMode('code')}
-                        className={cn("flex-1 flex items-center justify-center gap-1.5 px-1 py-1.5 rounded-md text-xs font-medium transition-all", editorMode === 'code' ? "bg-white/10 text-white shadow-sm" : "text-white/40 hover:text-white")}
+                        onClick={() => { setEditorMode('code'); onNavigate(); }}
+                        aria-pressed={editorMode === 'code'}
+                        className={cn("flex-1 flex items-center justify-center gap-1.5 px-1 py-1.5 rounded-md text-xs font-medium transition-all", editorMode === 'code' ? "bg-white/10 text-white shadow-sm" : "text-white/60 hover:text-white")}
                     >
                         <Code size={14} /> Code
                     </button>
                     <button 
-                        onClick={() => setEditorMode('split')}
-                        className={cn("flex-1 flex items-center justify-center gap-1.5 px-1 py-1.5 rounded-md text-xs font-medium transition-all", editorMode === 'split' ? "bg-white/10 text-white shadow-sm" : "text-white/40 hover:text-white")}
+                        onClick={() => { setEditorMode('split'); onNavigate(); }}
+                        aria-pressed={editorMode === 'split'}
+                        className={cn("flex-1 flex items-center justify-center gap-1.5 px-1 py-1.5 rounded-md text-xs font-medium transition-all", editorMode === 'split' ? "bg-white/10 text-white shadow-sm" : "text-white/60 hover:text-white")}
                     >
                         <Columns2 size={14} /> Split
                     </button>
                 </div>
             </div>
 
-            <div className="h-10 flex items-center px-4 shrink-0">
-                <button onClick={() => setViewMode('dashboard')} className="flex items-center gap-2 text-[10px] uppercase tracking-wider text-white/40 hover:text-white transition-colors">
+            <div className="min-h-10 flex items-center px-4 shrink-0">
+                <button onClick={() => setViewMode('dashboard')} className="flex items-center gap-2 text-[10px] uppercase tracking-wider text-white/60 hover:text-white transition-colors">
                     <ChevronLeft size={12} /> Back to Dashboard
                 </button>
             </div>
@@ -211,63 +226,83 @@ export const Sidebar = () => {
                 <div className="mb-2">
                     {variant && (
                         isRenamingHeader ? (
-                            <input autoFocus type="text" value={editName} onChange={(e) => setEditName(e.target.value)} onBlur={submitHeaderRename} onKeyDown={(e) => e.key === 'Enter' && submitHeaderRename(e)} className="w-full bg-black/50 border border-indigo-500/50 rounded px-1 py-0.5 text-sm font-semibold text-white outline-none" />
+                            <input autoFocus type="text" value={editName} onChange={(e) => setEditName(e.target.value)} onBlur={submitHeaderRename} aria-label="Design name" onKeyDown={(e) => { if (e.key === 'Enter') submitHeaderRename(e); else if (e.key === 'Escape') { e.preventDefault(); setIsRenamingHeader(false); } }} className="w-full bg-black/50 border border-indigo-500/50 rounded px-1 py-0.5 text-sm font-semibold text-white outline-none" />
                         ) : (
                             <div className="group flex items-center gap-2">
-                                <h2 
-                                    className={cn("font-semibold truncate text-sm cursor-pointer", !variant.name && !variant.styleDirective ? "text-white/30 italic" : "text-white/90")}
-                                    onClick={() => { setEditName(getVariantDisplayName(variant)); setIsRenamingHeader(true); }}
-                                >
-                                    {getVariantDisplayName(variant)}
+                                <h2 className={cn("font-semibold text-sm min-w-0", !variant.name && !variant.styleDirective ? "text-white/60 italic" : "text-white/90")}>
+                                    <button
+                                        title="Rename design"
+                                        className="max-w-full truncate text-left"
+                                        onClick={() => { setEditName(getVariantDisplayName(variant)); setIsRenamingHeader(true); }}
+                                    >
+                                        {getVariantDisplayName(variant)}
+                                    </button>
                                 </h2>
-                                <button onClick={() => { setEditName(getVariantDisplayName(variant)); setIsRenamingHeader(true); }} className="opacity-0 group-hover:opacity-100 text-white/20 hover:text-white transition-opacity"><Edit2 size={12} /></button>
+                                <Edit2 size={12} aria-hidden className="shrink-0 text-white/60 opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 hover-only transition-opacity" />
                             </div>
                         )
                     )}
                 </div>
-                {(variant?.styleDirective || variant?.styleSpec) && <span className="inline-block bg-white/5 text-white/50 text-[10px] px-2 py-0.5 rounded border border-white/5 truncate max-w-full" title={variant.styleSpec?.concept}>{variant.styleDirective || variant.styleSpec?.name}</span>}
-                {origin && <p className="mt-1 text-[10px] text-white/40 truncate" title={origin}>{origin}</p>}
+                {(variant?.styleDirective || variant?.styleSpec) && <span className="inline-block bg-white/5 text-white/60 text-[10px] px-2 py-0.5 rounded border border-white/5 truncate max-w-full" title={variant.styleSpec?.concept}>{variant.styleDirective || variant.styleSpec?.name}</span>}
+                {origin && <p className="mt-1 text-[10px] text-white/60 truncate" title={origin}>{origin}</p>}
                 {variant && variant.currentFiles.length > 0 && (
-                    <button onClick={() => openSaveStyle(variant.id)} className="mt-2 flex items-center gap-1.5 text-[11px] text-white/50 hover:text-white">
+                    <button onClick={() => openSaveStyle(variant.id)} className="mt-2 flex items-center gap-1.5 text-[11px] text-white/60 hover:text-white">
                         <Bookmark size={12} /> Save style
                     </button>
                 )}
             </div>
 
             {/* Tabs */}
-            <div className="flex gap-4 px-4 mt-2 text-xs font-medium text-white/40 border-b border-white/5">
-                <button onClick={() => setTab('variants')} className={cn("hover:text-white transition-colors py-2 border-b-2", tab === 'variants' ? "text-white border-indigo-500" : "border-transparent")}>Variants</button>
-                <button onClick={() => setTab('files')} className={cn("hover:text-white transition-colors py-2 border-b-2", tab === 'files' ? "text-white border-indigo-500" : "border-transparent")}>Files</button>
-                <button onClick={() => setTab('style')} className={cn("hover:text-white transition-colors py-2 border-b-2", tab === 'style' ? "text-white border-indigo-500" : "border-transparent")}>Style</button>
-                <button onClick={() => setTab('history')} className={cn("hover:text-white transition-colors py-2 border-b-2", tab === 'history' ? "text-white border-indigo-500" : "border-transparent")}>History</button>
+            <div className="flex gap-4 px-4 mt-2 text-xs font-medium text-white/60 border-b border-white/5">
+                <button onClick={() => setTab('variants')} aria-pressed={tab === 'variants'} className={cn("hover:text-white transition-colors py-2 border-b-2", tab === 'variants' ? "text-white border-indigo-500" : "border-transparent")}>Variants</button>
+                <button onClick={() => setTab('files')} aria-pressed={tab === 'files'} className={cn("hover:text-white transition-colors py-2 border-b-2", tab === 'files' ? "text-white border-indigo-500" : "border-transparent")}>Files</button>
+                <button onClick={() => setTab('style')} aria-pressed={tab === 'style'} className={cn("hover:text-white transition-colors py-2 border-b-2", tab === 'style' ? "text-white border-indigo-500" : "border-transparent")}>Style</button>
+                <button onClick={() => setTab('history')} aria-pressed={tab === 'history'} className={cn("hover:text-white transition-colors py-2 border-b-2", tab === 'history' ? "text-white border-indigo-500" : "border-transparent")}>History</button>
             </div>
 
             <div className="flex-1 overflow-y-auto py-2">
                 {tab === 'variants' && (
                     <div className="flex flex-col gap-1 px-2">
                          <div className="px-2 flex items-center justify-between mb-2 mt-2">
-                            <span className="text-xs font-medium text-white/40 flex items-center gap-1.5"><Layers size={12} /> Family Tree</span>
-                            <button onClick={() => variant && openForkModal(variant.id)} className="text-white/20 hover:text-white"><Plus size={14} /></button>
+                            <span className="text-xs font-medium text-white/60 flex items-center gap-1.5"><Layers size={12} /> Family Tree</span>
+                            <IconButton label="Fork this design" onClick={() => variant && openForkModal(variant.id)} className={ICON}><Plus size={14} /></IconButton>
                         </div>
                         {visibleVariants.map(v => (
-                            <div 
+                            <div
                                 key={v.id}
-                                onClick={() => setActiveVariant(project.id, v.id)}
-                                className={cn("group relative flex items-center gap-3 p-2 rounded-md border cursor-pointer transition-all", project.activeVariantId === v.id ? "bg-white/10 border-white/10" : "bg-transparent border-transparent hover:bg-white/5")}
+                                onKeyDown={e => {
+                                    if (e.key !== 'Escape' || menuOpenId !== v.id) return;
+                                    e.preventDefault();
+                                    e.stopPropagation();
+                                    closeMenu();
+                                }}
+                                className={cn("group relative flex items-center gap-1 pr-2 rounded-md border transition-all", project.activeVariantId === v.id ? "bg-white/10 border-white/10" : "bg-transparent border-transparent hover:bg-white/5")}
                             >
-                                <div className="w-8 h-8 rounded bg-gradient-to-br from-indigo-500/20 to-purple-500/20 flex items-center justify-center border border-white/5 relative shrink-0">
-                                    <span className="text-[10px] font-bold text-indigo-300">
-                                        {(getVariantDisplayName(v)).charAt(0)}
+                                <button
+                                    onClick={() => { setActiveVariant(project.id, v.id); onNavigate(); }}
+                                    aria-pressed={project.activeVariantId === v.id}
+                                    className="flex-1 min-w-0 flex items-center gap-3 p-2 text-left rounded-md"
+                                >
+                                    <span aria-hidden className="w-8 h-8 rounded bg-gradient-to-br from-indigo-500/20 to-purple-500/20 flex items-center justify-center border border-white/5 relative shrink-0">
+                                        <span className="text-[10px] font-bold text-indigo-300">
+                                            {(getVariantDisplayName(v)).charAt(0)}
+                                        </span>
+                                        {project.activeVariantId === v.id && <span className="absolute -top-1 -right-1"><CheckCircle size={10} className="text-green-500 fill-black" /></span>}
                                     </span>
-                                    {project.activeVariantId === v.id && <div className="absolute -top-1 -right-1"><CheckCircle size={10} className="text-green-500 fill-black" /></div>}
-                                </div>
-                                <div className="flex-1 min-w-0">
-                                    <div className={cn("text-xs font-medium truncate", project.activeVariantId === v.id ? "text-white" : "text-white/70")}>
+                                    <span className={cn("flex-1 min-w-0 text-xs font-medium truncate", project.activeVariantId === v.id ? "text-white" : "text-white/70")}>
                                         {getVariantDisplayName(v)}
-                                    </div>
-                                </div>
-                                <button onClick={(e) => { e.stopPropagation(); setMenuOpenId(menuOpenId === v.id ? null : v.id); }} className={cn("p-1 rounded text-white/20 hover:text-white hover:bg-white/10", menuOpenId === v.id ? "opacity-100" : "opacity-0 group-hover:opacity-100")}><MoreHorizontal size={14} /></button>
-                                
+                                    </span>
+                                </button>
+                                <IconButton
+                                    id={`variant-menu-${v.id}`}
+                                    label={`Actions for ${getVariantDisplayName(v)}`}
+                                    aria-expanded={menuOpenId === v.id}
+                                    onClick={(e) => { e.stopPropagation(); setMenuOpenId(menuOpenId === v.id ? null : v.id); }}
+                                    className={cn(ICON, menuOpenId === v.id ? "opacity-100" : "hover-only opacity-0 group-hover:opacity-100 group-focus-within:opacity-100")}
+                                >
+                                    <MoreHorizontal size={14} />
+                                </IconButton>
+
                                 {menuOpenId === v.id && (
                                     <div className="absolute right-0 top-8 w-48 bg-[#18181b] border border-white/10 rounded-lg shadow-xl z-50 py-1 overflow-hidden">
                                          <button onClick={(e) => { e.stopPropagation(); openForkModal(v.id); }} className="w-full text-left px-3 py-2 text-xs text-white/70 hover:bg-white/5 hover:text-white flex items-center gap-2"><GitBranch size={12} /> Fork Variant</button>
@@ -275,8 +310,8 @@ export const Sidebar = () => {
                                          <button onClick={(e) => { e.stopPropagation(); downloadVariantAsZip(v); showSuccess("Downloading Zip..."); }} className="w-full text-left px-3 py-2 text-xs text-white/70 hover:bg-white/5 hover:text-white flex items-center gap-2"><Download size={12} /> Download Code</button>
                                         <div className="h-px bg-white/5 my-1" />
                                         <button onClick={(e) => { e.stopPropagation(); openSaveStyle(v.id); }} className="w-full text-left px-3 py-2 text-xs text-white/70 hover:bg-white/5 hover:text-white flex items-center gap-2"><Bookmark size={12} /> Save Style</button>
-                                        <button onClick={(e) => { e.stopPropagation(); setMenuOpenId(null); setApplyingStyleTo(v.id); }} className="w-full text-left px-3 py-2 text-xs text-white/70 hover:bg-white/5 hover:text-white flex items-center gap-2"><Palette size={12} /> Apply Style...</button>
-                                        <button onClick={(e) => { e.stopPropagation(); setMenuOpenId(null); startMoreLikeThis(project.id, v.id); }} className="w-full text-left px-3 py-2 text-xs text-white/70 hover:bg-white/5 hover:text-white flex items-center gap-2"><Shapes size={12} /> More Like This</button>
+                                        <button onClick={(e) => { e.stopPropagation(); closeMenu(); setApplyingStyleTo(v.id); }} className="w-full text-left px-3 py-2 text-xs text-white/70 hover:bg-white/5 hover:text-white flex items-center gap-2"><Palette size={12} /> Apply Style...</button>
+                                        <button onClick={(e) => { e.stopPropagation(); closeMenu(); startMoreLikeThis(project.id, v.id); }} className="w-full text-left px-3 py-2 text-xs text-white/70 hover:bg-white/5 hover:text-white flex items-center gap-2"><Shapes size={12} /> More Like This</button>
                                         <div className="h-px bg-white/5 my-1" />
                                         <button onClick={(e) => startRename(e, v)} className="w-full text-left px-3 py-2 text-xs text-white/70 hover:bg-white/5 flex items-center gap-2"><Edit2 size={12} /> Rename</button>
                                         <button onClick={(e) => handleDelete(e, v)} className="w-full text-left px-3 py-2 text-xs text-red-400 hover:bg-red-500/10 flex items-center gap-2"><Trash2 size={12} /> Delete</button>
@@ -286,13 +321,13 @@ export const Sidebar = () => {
                         ))}
                         
                         {/* Dotted Random Variation Button */}
-                        <div 
+                        <button
                             onClick={handleRandomVariation}
-                            className="mt-2 mx-1 border border-dashed border-white/10 rounded-lg p-3 cursor-pointer hover:border-indigo-500/30 hover:bg-indigo-500/5 transition-all group flex items-center justify-center gap-2"
+                            className="mt-2 mx-1 border border-dashed border-white/10 rounded-lg p-3 hover:border-indigo-500/30 hover:bg-indigo-500/5 transition-all group flex items-center justify-center gap-2"
                         >
-                             <Dices size={14} className="text-white/20 group-hover:text-indigo-400 transition-colors" />
-                             <span className="text-xs text-white/30 group-hover:text-indigo-300 transition-colors">Radical Variation</span>
-                        </div>
+                            <Dices size={14} className="text-white/60 group-hover:text-indigo-400 transition-colors" />
+                            <span className="text-xs text-white/60 group-hover:text-indigo-300 transition-colors">Radical Variation</span>
+                        </button>
                     </div>
                 )}
 
@@ -303,32 +338,38 @@ export const Sidebar = () => {
                 {tab === 'files' && variant && (
                     <div className="px-4 pt-2">
                          <div className="flex items-center justify-between mb-4">
-                            <span className="text-xs font-medium text-white/40">Project Files</span>
-                            <button onClick={openCreateFile} aria-label="New file" className="text-white/20 hover:text-white"><Plus size={14} /></button>
+                            <span className="text-xs font-medium text-white/60">Project Files</span>
+                            <IconButton label="New file" onClick={openCreateFile} className={ICON}><Plus size={14} /></IconButton>
                         </div>
                         {isCreatingFile && (
                             <div className="mb-2 flex items-center gap-2">
-                                <File size={12} className="text-white/40" />
-                                <input autoFocus type="text" value={newFileName} onChange={(e) => setNewFileName(e.target.value)} onBlur={handleCreateFile} onKeyDown={(e) => { if (e.key === 'Enter') handleCreateFile(); if (e.key === 'Escape') handleCancelCreateFile(); }} className="bg-black/50 border border-indigo-500/50 rounded px-1 py-0.5 text-xs text-white outline-none w-full" placeholder="filename.css" />
+                                <File size={12} className="text-white/60" />
+                                <input autoFocus type="text" value={newFileName} onChange={(e) => setNewFileName(e.target.value)} onBlur={handleCreateFile} aria-label="New file name" onKeyDown={(e) => { if (e.key === 'Enter') handleCreateFile(); if (e.key === 'Escape') { e.preventDefault(); handleCancelCreateFile(); } }} className="bg-black/50 border border-indigo-500/50 rounded px-1 py-0.5 text-xs text-white outline-none w-full" placeholder="filename.css" />
                             </div>
                         )}
                         <div className="space-y-1">
-                            {variant.currentFiles.map(file => (
-                                <div key={file.name} className={cn("group flex items-center justify-between py-1.5 px-2 rounded cursor-pointer transition-colors", variant.activeFileName === file.name ? "bg-indigo-500/10 text-white" : "hover:bg-white/5 text-white/70 hover:text-white")} onClick={() => handleFileClick(file.name)}>
-                                    <div className="flex items-center gap-2 overflow-hidden flex-1">
-                                        {file.name.endsWith('.css') ? <FileType size={12} className="text-blue-400 shrink-0" /> : <FileCode size={12} className="text-orange-400 shrink-0" />}
+                            {variant.currentFiles.map(file => {
+                                const icon = file.name.endsWith('.css') ? <FileType size={12} className="text-blue-400 shrink-0" /> : <FileCode size={12} className="text-orange-400 shrink-0" />;
+                                return (
+                                    <div key={file.name} className={cn("group flex items-center gap-1 pr-2 rounded transition-colors", variant.activeFileName === file.name ? "bg-indigo-500/10 text-white" : "hover:bg-white/5 text-white/70 hover:text-white")}>
                                         {editingFile === file.name ? (
-                                             <input autoFocus type="text" value={editFileName} onChange={(e) => setEditFileName(e.target.value)} onBlur={submitFileRename} onKeyDown={(e) => e.key === 'Enter' && submitFileRename()} onClick={(e) => e.stopPropagation()} className="bg-black/50 border border-indigo-500/50 rounded px-1 py-0 text-xs text-white outline-none w-full" />
+                                            <div className="flex items-center gap-2 flex-1 py-1.5 pl-2">
+                                                {icon}
+                                                <input autoFocus aria-label="File name" type="text" value={editFileName} onChange={(e) => setEditFileName(e.target.value)} onBlur={submitFileRename} onKeyDown={(e) => { if (e.key === 'Enter') submitFileRename(); else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); fileFieldOpen.current = false; setEditingFile(null); } }} className="bg-black/50 border border-indigo-500/50 rounded px-1 py-0 text-xs text-white outline-none w-full" />
+                                            </div>
                                         ) : (
-                                            <span className="text-xs truncate">{file.name}</span>
+                                            <button onClick={() => handleFileClick(file.name)} aria-pressed={variant.activeFileName === file.name} className="flex items-center gap-2 flex-1 min-w-0 py-1.5 pl-2 text-left rounded">
+                                                {icon}
+                                                <span className="text-xs truncate">{file.name}</span>
+                                            </button>
                                         )}
+                                        <div className="hover-only flex items-center gap-1 opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 transition-opacity">
+                                            <IconButton label={`Rename ${file.name}`} onClick={(e) => startFileRename(e, file.name)} className={ICON}><Edit2 size={10} /></IconButton>
+                                            <IconButton label={`Delete ${file.name}`} onClick={(e) => handleDeleteFile(e, file.name)} className={cn(ICON, "hover:text-red-400")}><Trash2 size={10} /></IconButton>
+                                        </div>
                                     </div>
-                                    <div className="flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
-                                        <button onClick={(e) => startFileRename(e, file.name)} className="text-white/20 hover:text-white p-1 hover:bg-white/10 rounded"><Edit2 size={10} /></button>
-                                        <button onClick={(e) => handleDeleteFile(e, file.name)} className="text-white/20 hover:text-red-400 p-1 hover:bg-white/10 rounded"><Trash2 size={10} /></button>
-                                    </div>
-                                </div>
-                            ))}
+                                );
+                            })}
                         </div>
                     </div>
                 )}
@@ -357,27 +398,21 @@ export const Sidebar = () => {
                 />
             )}
             {forkModalOpen && (
-                 <div className="fixed inset-0 bg-black/80 z-50 flex items-center justify-center p-4">
-                    <div className="bg-[#18181b] border border-white/10 rounded-xl w-full max-w-sm p-6 shadow-2xl" onClick={(e) => e.stopPropagation()}>
-                         <div className="flex items-center justify-between mb-4">
-                            <h3 className="text-sm font-bold text-white">Fork & Modify</h3>
-                            <button onClick={() => setForkModalOpen(false)} className="text-white/40 hover:text-white"><X size={16} /></button>
-                        </div>
-                        <div className="space-y-4">
-                             <div>
-                                <label className="text-[10px] uppercase text-white/40 font-bold mb-1 block">Variant Name</label>
-                                <input type="text" value={forkName} onChange={(e) => setForkName(e.target.value)} className="w-full bg-black/20 border border-white/10 rounded px-3 py-2 text-xs text-white outline-none focus:border-indigo-500/50" placeholder="Variant Name" />
-                            </div>
-                            <div>
-                                <label className="text-[10px] uppercase text-white/40 font-bold mb-1 block">Modification Instructions</label>
-                                <textarea value={forkInstructions} onChange={(e) => setForkInstructions(e.target.value)} className="w-full bg-black/20 border border-white/10 rounded px-3 py-2 text-xs text-white outline-none focus:border-indigo-500/50 min-h-[80px]" placeholder="e.g. Change color scheme to blue, add a footer..." />
-                            </div>
-                        </div>
-                        <div className="mt-6 flex justify-end">
-                            <button onClick={handleForkVariant} className="bg-white text-black px-4 py-2 rounded text-xs font-bold hover:bg-gray-200">Fork Design</button>
-                        </div>
+                <Dialog title="Fork & Modify" onClose={() => setForkModalOpen(false)} dirty={!!forkName || !!forkInstructions}>
+                    <div className="space-y-4">
+                        <label className="block">
+                            <span className="text-[10px] uppercase text-white/60 font-bold mb-1 block">Variant Name</span>
+                            <input data-autofocus type="text" value={forkName} onChange={(e) => setForkName(e.target.value)} className="w-full bg-black/20 border border-white/10 rounded px-3 py-2 text-xs text-white outline-none focus:border-indigo-500/50" placeholder="Variant Name" />
+                        </label>
+                        <label className="block">
+                            <span className="text-[10px] uppercase text-white/60 font-bold mb-1 block">Modification Instructions</span>
+                            <textarea value={forkInstructions} onChange={(e) => setForkInstructions(e.target.value)} className="w-full bg-black/20 border border-white/10 rounded px-3 py-2 text-xs text-white outline-none focus:border-indigo-500/50 min-h-[80px]" placeholder="e.g. Change color scheme to blue, add a footer..." />
+                        </label>
                     </div>
-                 </div>
+                    <div className="mt-6 flex justify-end">
+                        <button onClick={handleForkVariant} className="bg-white text-black px-4 py-2 rounded text-xs font-bold hover:bg-gray-200">Fork Design</button>
+                    </div>
+                </Dialog>
             )}
         </div>
     );

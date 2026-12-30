@@ -3,6 +3,21 @@
 
 All notable changes to the FlashUI project will be documented in this file.
 
+## [0.0.17] - 2026-12-30
+### Added
+- A phone layout. Below 768 px the editor sidebar is a drawer over the preview, closed at first, the inspector sits below the page, and the split view stacks code and preview. Below 640 px **Generate** has its own row, settings use one column and only the project tabs scroll.
+- Screen readers are told when a generation finishes or fails.
+- A focus outline on everything that can be reached with the keyboard. The sidebar width can be changed with the arrow keys.
+
+### Changed
+- All dialogs close with `Escape`, the close button or a click outside, keep the focus inside and give it back afterwards. Typed text is only given up after **Discard**. Notifications, with their **Undo**, work while a dialog is open.
+- Buttons with only an icon have names, and labels are connected to their fields.
+- Project tabs, design rows, cards, design names and **Radical Variation** are buttons, so they work with the keyboard.
+- Faint text is brighter, and notification colours are darker.
+- On phones and touch screens, buttons and fields are at least 40 x 40 px. Without hover, rename, delete and settings icons are always shown.
+- The toolbar and the sidebar edge can be dragged by touch.
+- On a phone, the preview toolbar has no device switcher, and the links to GitHub and X are hidden.
+
 ## [0.0.16] - 2026-12-30
 ### Changed
 - The dotted background is a still pattern. An idle start screen no longer uses the processor (main thread: 52% before, 0% now, measured without a graphics card).

@@ -17,7 +17,7 @@ const Outline = ({ rect, label, dashed }: { rect: Rect; label?: string; dashed?:
     >
         {label && (
             // Inside the box if there is no room above it
-            <span className={cn("absolute left-[-2px] px-1.5 py-0.5 bg-indigo-500 text-white text-[10px] font-mono leading-none whitespace-nowrap", rect.y > 18 ? "bottom-full" : "top-0")}>
+            <span className={cn("absolute left-[-2px] px-1.5 py-0.5 bg-indigo-600 text-white text-[10px] font-mono leading-none whitespace-nowrap", rect.y > 18 ? "bottom-full" : "top-0")}>
                 {label}
             </span>
         )}

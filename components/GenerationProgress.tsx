@@ -48,10 +48,10 @@ export const GenerationProgress = ({ projectId, variantId, compact, children }: 
             {/* The bar on a card has no room for the dot */}
             {!(compact && hasPage) && <span className="w-2 h-2 rounded-full bg-indigo-500 animate-ping shrink-0" />}
             <span role="status" className="truncate">{stream?.step}</span>
-            <span className="text-white/40 tabular-nums shrink-0">{formatTime(elapsed)}</span>
+            <span className="text-white/60 tabular-nums shrink-0">{formatTime(elapsed)}</span>
             <button
                 onClick={e => { e.stopPropagation(); cancelVariant(projectId, variantId); }}
-                className="ml-auto font-sans text-xs text-white/60 hover:text-white border border-white/10 hover:border-white/30 rounded px-2 py-0.5 shrink-0"
+                className="pointer-events-auto relative z-30 ml-auto font-sans text-xs text-white/60 hover:text-white border border-white/10 hover:border-white/30 rounded px-2 py-0.5 shrink-0"
             >
                 Cancel
             </button>
@@ -60,14 +60,14 @@ export const GenerationProgress = ({ projectId, variantId, compact, children }: 
 
     if (hasPage) {
         return (
-            <div className="absolute bottom-3 left-3 right-3 z-20 bg-[#09090b]/95 border border-white/10 rounded-lg px-3 py-2 shadow-xl">
+            <div className={cn('absolute bottom-3 left-3 right-3 z-30 bg-[#09090b]/95 border border-white/10 rounded-lg px-3 py-2 shadow-xl', compact && 'pointer-events-none')}>
                 {header}
             </div>
         );
     }
 
     return (
-        <div className={cn('absolute inset-0 z-20 bg-[#09090b] overflow-hidden flex flex-col', compact ? 'p-4' : 'p-6')}>
+        <div className={cn('absolute inset-0 z-30 bg-[#09090b] overflow-hidden flex flex-col', compact ? 'p-4 pointer-events-none' : 'p-6')}>
             <div className="mb-3">{header}</div>
             {children}
             <pre ref={codeRef} className={cn('min-h-0 font-mono text-green-400/80 overflow-hidden whitespace-pre-wrap break-all opacity-80 mask-image-b', compact ? 'text-[10px]' : 'text-xs')}>

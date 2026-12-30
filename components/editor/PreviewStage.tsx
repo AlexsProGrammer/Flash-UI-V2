@@ -25,8 +25,26 @@ import { GenerationProgress } from '../GenerationProgress';
 import { Inspector } from './Inspector';
 import { SelectionOverlay } from './SelectionOverlay';
 import { useSelectMode } from './useSelectMode';
+import { IconButton } from '../ui/IconButton';
 
 type DeviceMode = 'desktop' | 'tablet' | 'mobile';
+
+const DEVICES = [
+    { id: 'desktop', label: 'Desktop width', Icon: Monitor },
+    { id: 'tablet', label: 'Tablet width', Icon: Tablet },
+    { id: 'mobile', label: 'Phone width', Icon: Smartphone }
+] as const;
+
+const TOOLS = [
+    { id: 'cursor', label: 'Pointer', Icon: MousePointer2 },
+    { id: 'rect', label: 'Rectangle', Icon: Square },
+    { id: 'text', label: 'Text note', Icon: Type },
+    { id: 'pen', label: 'Pen', Icon: Pencil }
+] as const;
+
+const BRUSHES = [['#ef4444', 'Red'], ['#22c55e', 'Green'], ['#3b82f6', 'Blue'], ['#ffffff', 'White']];
+
+const BAR_BUTTON = "flex items-center justify-center p-2 rounded text-white/60 hover:bg-white/5 hover:text-white transition-all";
 
 const NO_SHAPES: Annotation[] = [];
 const TOP: Point = { x: 0, y: 0 };
@@ -223,52 +241,27 @@ export const PreviewStage = () => {
         return () => observer.disconnect();
     }, [device, rotated, dims, isDesktop]);
 
-    // Dragging Logic with Constraint
-    useEffect(() => {
-        const handleMouseMove = (e: MouseEvent) => {
-            if (isDraggingRef.current) {
-                const dx = e.clientX - dragStartRef.current.x;
-                const dy = e.clientY - dragStartRef.current.y;
-                
-                setToolbarPosition(prev => {
-                    const newX = prev.x + dx;
-                    const newY = prev.y + dy;
-                    
-                    // Simple constraint: don't let it drift too far from center
-                    // Assuming toolbar is roughly 500px wide. Center is 0.
-                    // Screen width / 2 is the edge from center.
-                    const halfScreenW = window.innerWidth / 2;
-                    const constrainedX = Math.max(-halfScreenW + 200, Math.min(halfScreenW - 200, newX));
-                    
-                    // Constrain Y to not go below screen bottom or too high up
-                    // Y=0 is bottom: 32px. Y negative goes up.
-                    // We allow dragging up to top of screen roughly.
-                    const constrainedY = Math.max(-window.innerHeight + 100, Math.min(0, newY));
-
-                    return { x: constrainedX, y: constrainedY };
-                });
-                
-                dragStartRef.current = { x: e.clientX, y: e.clientY };
-            }
-        };
-
-        const handleMouseUp = () => {
-            isDraggingRef.current = false;
-        };
-
-        document.addEventListener('mousemove', handleMouseMove);
-        document.addEventListener('mouseup', handleMouseUp);
-        return () => {
-            document.removeEventListener('mousemove', handleMouseMove);
-            document.removeEventListener('mouseup', handleMouseUp);
-        };
-    }, []);
-
-    const handleDragStart = (e: React.MouseEvent) => {
-        isDraggingRef.current = true;
+    const dragBar = (e: React.PointerEvent<HTMLDivElement>) => {
+        if (!isDraggingRef.current) return;
+        const dx = e.clientX - dragStartRef.current.x;
+        const dy = e.clientY - dragStartRef.current.y;
         dragStartRef.current = { x: e.clientX, y: e.clientY };
+        // It stays inside the screen. Y is 0 at the bottom and negative further up.
+        const bar = e.currentTarget.parentElement!;
+        const limit = Math.max(0, (window.innerWidth - bar.offsetWidth) / 2);
+        setToolbarPosition(prev => ({
+            x: Math.max(-limit, Math.min(limit, prev.x + dx)),
+            y: Math.max(-window.innerHeight + 150, Math.min(0, prev.y + dy))
+        }));
     };
 
+    const handleDragStart = (e: React.PointerEvent<HTMLDivElement>) => {
+        isDraggingRef.current = true;
+        dragStartRef.current = { x: e.clientX, y: e.clientY };
+        e.currentTarget.setPointerCapture(e.pointerId);
+    };
+
+    const endDrag = () => { isDraggingRef.current = false; };
 
     const handleReload = () => {
         setRefreshKey(prev => prev + 1);
@@ -315,14 +308,17 @@ export const PreviewStage = () => {
     return (
         <div className={cn("flex flex-col bg-[#121214] overflow-hidden relative w-full h-full", isFullScreen && "fixed inset-0 z-50")}>
             {/* Toolbar */}
-            <div className="h-12 border-b border-white/5 bg-[#09090b] flex items-center justify-between px-4 shrink-0 z-10">
-                <div className="flex items-center gap-1 bg-white/5 p-1 rounded-lg">
-                    <button onClick={() => setDevice('desktop')} className={cn("p-1.5 rounded transition-colors", device === 'desktop' ? "bg-white/10 text-white" : "text-white/40 hover:text-white/70")}><Monitor size={16} /></button>
-                    <button onClick={() => setDevice('tablet')} className={cn("p-1.5 rounded transition-colors", device === 'tablet' ? "bg-white/10 text-white" : "text-white/40 hover:text-white/70")}><Tablet size={16} /></button>
-                    <button onClick={() => setDevice('mobile')} className={cn("p-1.5 rounded transition-colors", device === 'mobile' ? "bg-white/10 text-white" : "text-white/40 hover:text-white/70")}><Smartphone size={16} /></button>
+            <div role="toolbar" aria-label="Preview" className="min-h-12 py-1 gap-1 border-b border-white/5 bg-[#09090b] flex flex-wrap items-center justify-between px-2 md:px-4 shrink-0 z-10">
+                {/* A phone already shows the page at its own width */}
+                <div className="hidden sm:flex items-center gap-1 bg-white/5 p-1 rounded-lg">
+                    {DEVICES.map(({ id, label, Icon }) => (
+                        <IconButton key={id} label={label} aria-pressed={device === id} onClick={() => setDevice(id)} className={cn("flex items-center justify-center p-1.5 rounded transition-colors", device === id ? "bg-white/10 text-white" : "text-white/60 hover:text-white")}>
+                            <Icon size={16} />
+                        </IconButton>
+                    ))}
                 </div>
 
-                <div className="flex items-center gap-2">
+                <div className="ml-auto flex flex-wrap items-center justify-end gap-1 md:gap-2">
                     {project && variant && (
                         <>
                             <HistoryControls projectId={project.id} variant={variant} />
@@ -335,7 +331,7 @@ export const PreviewStage = () => {
                                 onKeyUp={() => setComparing(false)}
                                 onBlur={() => setComparing(false)}
                                 disabled={!previous}
-                                className={cn("p-2 rounded text-white/40 hover:bg-white/5 hover:text-white transition-all disabled:opacity-30 disabled:pointer-events-none", comparing && "text-indigo-300 bg-white/10")}
+                                className={cn("p-2 rounded text-white/60 hover:bg-white/5 hover:text-white transition-all disabled:opacity-30 disabled:pointer-events-none", comparing && "text-indigo-300 bg-white/10")}
                                 title="Hold to compare with the previous version"
                                 aria-label="Hold to compare"
                             >
@@ -349,7 +345,7 @@ export const PreviewStage = () => {
                         onClick={() => selection.setOn(!selection.on)}
                         aria-pressed={selection.on}
                         aria-label="Select"
-                        className={cn("p-2 rounded transition-all flex items-center gap-2 border border-transparent", selection.on ? "bg-indigo-500/20 text-indigo-400 border-indigo-500/50" : "text-white/40 hover:bg-white/5 hover:text-white")}
+                        className={cn("p-2 rounded transition-all flex items-center gap-2 border border-transparent", selection.on ? "bg-indigo-500/20 text-indigo-400 border-indigo-500/50" : "text-white/60 hover:bg-white/5 hover:text-white")}
                         title="Select an element (V)"
                     >
                         <SquareMousePointer size={16} />
@@ -358,8 +354,10 @@ export const PreviewStage = () => {
 
                      <button 
                         onClick={toggleAnnotationMode}
-                        className={cn("p-2 rounded transition-all flex items-center gap-2 border border-transparent", isAnnotating ? "bg-indigo-500/20 text-indigo-400 border-indigo-500/50" : "text-white/40 hover:bg-white/5 hover:text-white")}
+                        className={cn("p-2 rounded transition-all flex items-center gap-2 border border-transparent", isAnnotating ? "bg-indigo-500/20 text-indigo-400 border-indigo-500/50" : "text-white/60 hover:bg-white/5 hover:text-white")}
                         title="Annotate & Edit"
+                        aria-label={isAnnotating ? 'Editing: annotations are on' : 'Annotate'}
+                        aria-pressed={isAnnotating}
                     >
                         <Pencil size={16} />
                         {isAnnotating && <span className="text-xs font-medium">Editing</span>}
@@ -367,42 +365,39 @@ export const PreviewStage = () => {
 
                     <div className="h-4 w-px bg-white/10 mx-1" />
 
-                    <button 
-                        onClick={handleReload}
-                        className="p-2 rounded text-white/40 hover:bg-white/5 hover:text-white transition-all"
-                        title="Reload Preview"
-                    >
+                    <IconButton label="Reload Preview" onClick={handleReload} className={BAR_BUTTON}>
                         <RefreshCw size={16} />
-                    </button>
-                    
-                    <button 
+                    </IconButton>
+
+                    <IconButton
+                        label={isFullScreen ? "Exit Full Screen" : "Full Screen"}
                         onClick={() => setIsFullScreen(!isFullScreen)}
-                        className={cn("p-2 rounded text-white/40 hover:bg-white/5 hover:text-white transition-all", isFullScreen && "text-indigo-400")}
-                        title={isFullScreen ? "Exit Full Screen" : "Full Screen"}
+                        className={cn(BAR_BUTTON, isFullScreen && "text-indigo-400")}
                     >
                         {isFullScreen ? <X size={16} /> : <Maximize2 size={16} />}
-                    </button>
+                    </IconButton>
 
                     {canToggleDark && (
                         <>
                             <div className="h-4 w-px bg-white/10 mx-1" />
-                            <button 
+                            <IconButton
+                                label="Dark mode of the page"
+                                aria-pressed={darkMode}
                                 onClick={() => setDarkMode(!darkMode)}
-                                className={cn("p-2 rounded text-white/40 hover:bg-white/5 hover:text-white transition-all", darkMode && "text-indigo-300")}
-                                title="Toggle Theme Mode"
+                                className={cn(BAR_BUTTON, darkMode && "text-indigo-300")}
                             >
                                 {darkMode ? <Moon size={16} /> : <Sun size={16} />}
-                            </button>
+                            </IconButton>
                         </>
                     )}
                 </div>
             </div>
 
             {/* Stage */}
-            <div className="flex-1 min-h-0 flex">
+            <div className="flex-1 min-h-0 flex flex-col md:flex-row relative">
             <div 
                 ref={containerRef}
-                className={cn("flex-1 min-w-0 flex items-center justify-center overflow-hidden bg-[url('/noise.svg')] relative", isDesktop ? "p-0" : "p-8")}
+                className={cn("flex-1 min-w-0 min-h-0 flex items-center justify-center overflow-hidden bg-[url('/noise.svg')] relative", isDesktop ? "p-0" : "p-8")}
             >
                 <div 
                     className={cn("relative transition-all duration-300 ease-out shadow-2xl bg-white origin-center")}
@@ -467,7 +462,7 @@ export const PreviewStage = () => {
                             </>
                         )
                     ) : (
-                        <div className="w-full h-full flex items-center justify-center text-black/30">Waiting...</div>
+                        <div className="w-full h-full flex items-center justify-center text-black/60">Waiting...</div>
                     )}
                 </div>
             </div>
@@ -481,19 +476,18 @@ export const PreviewStage = () => {
                     onPatch={patch => sendToPreview(iframeRef.current, { type: 'patch', ...patch })}
                 />
             )}
-            </div>
-
             {project && variant?.error && hasPage && (
-                <div className="absolute top-14 left-1/2 -translate-x-1/2 z-40 w-max max-w-[90%]">
+                <div className="absolute top-2 left-1/2 -translate-x-1/2 z-40 w-max max-w-[90%]">
                     <VariantError projectId={project.id} variant={variant} banner />
                 </div>
             )}
+            </div>
 
             {scriptError && !isGenerating && (
                 <div role="status" title={scriptError} className="absolute bottom-3 left-3 z-40 flex items-center gap-2 max-w-[60%] bg-[#18181b]/95 border border-amber-500/30 rounded-lg px-3 py-1.5 text-xs text-amber-300 shadow-xl">
                     <AlertTriangle size={14} className="shrink-0" />
                     <span className="truncate">Script error: {scriptError}</span>
-                    <button onClick={() => setScriptError(null)} aria-label="Dismiss" className="text-white/40 hover:text-white">
+                    <button onClick={() => setScriptError(null)} aria-label="Dismiss" className="text-white/60 hover:text-white">
                         <X size={12} />
                     </button>
                 </div>
@@ -501,101 +495,108 @@ export const PreviewStage = () => {
 
             {/* Floating Annotation Toolbar */}
             {isAnnotating && !isGenerating && (
-                <div 
-                    className="absolute z-50 flex flex-col items-center gap-3"
-                    style={{
-                        bottom: '32px',
-                        left: '50%',
-                        transform: `translate(calc(-50% + ${toolbarPosition.x}px), ${toolbarPosition.y}px)`,
-                        cursor: isDraggingRef.current ? 'grabbing' : 'default'
-                    }}
+                <div
+                    className="absolute z-50 inset-x-0 bottom-3 md:bottom-8 px-3 flex flex-col items-center gap-3 pointer-events-none"
+                    style={{ transform: `translate(${toolbarPosition.x}px, ${toolbarPosition.y}px)` }}
                 >
-                    <div className="bg-[#18181b]/90 backdrop-blur-md border border-white/10 rounded-full px-4 py-2 flex items-center gap-4 shadow-2xl">
-                         <div 
-                            onMouseDown={handleDragStart}
-                            className="cursor-grab active:cursor-grabbing p-1 text-white/20 hover:text-white"
+                    <div role="toolbar" aria-label="Annotation tools" className="pointer-events-auto max-w-full bg-[#18181b]/90 backdrop-blur-md border border-white/10 rounded-3xl px-4 py-2 flex flex-wrap justify-center items-center gap-x-4 gap-y-1 shadow-2xl">
+                         <div
+                            aria-hidden
+                            title="Drag to move"
+                            onPointerDown={handleDragStart}
+                            onPointerMove={dragBar}
+                            onPointerUp={endDrag}
+                            onPointerCancel={endDrag}
+                            className="tap flex items-center justify-center touch-none cursor-grab active:cursor-grabbing p-1 text-white/60 hover:text-white"
                          >
                             <GripVertical size={14} />
                          </div>
-                         
+
                          {/* Tools */}
                          <div className="flex items-center gap-1">
-                             <button onClick={() => setActiveTool('cursor')} className={cn("p-2 rounded-full transition-all", activeTool === 'cursor' ? "bg-white text-black" : "text-white/50 hover:text-white")}><MousePointer2 size={16} /></button>
-                             <button onClick={() => setActiveTool('rect')} className={cn("p-2 rounded-full transition-all", activeTool === 'rect' ? "bg-white text-black" : "text-white/50 hover:text-white")}><Square size={16} /></button>
-                             <button onClick={() => setActiveTool('text')} className={cn("p-2 rounded-full transition-all", activeTool === 'text' ? "bg-white text-black" : "text-white/50 hover:text-white")}><Type size={16} /></button>
-                             <button onClick={() => setActiveTool('pen')} className={cn("p-2 rounded-full transition-all", activeTool === 'pen' ? "bg-white text-black" : "text-white/50 hover:text-white")}><Pencil size={16} /></button>
+                             {TOOLS.map(({ id, label, Icon }) => (
+                                 <IconButton key={id} label={label} aria-pressed={activeTool === id} onClick={() => setActiveTool(id)} className={cn("flex items-center justify-center p-2 rounded-full transition-all", activeTool === id ? "bg-white text-black" : "text-white/60 hover:text-white")}>
+                                     <Icon size={16} />
+                                 </IconButton>
+                             ))}
                          </div>
 
-                         <div className="h-6 w-px bg-white/10" />
+                         <div className="h-6 w-px bg-white/10 max-sm:hidden" />
 
                          {/* Color */}
-                         <div className="flex items-center gap-1">
-                             {['#ef4444', '#22c55e', '#3b82f6', '#ffffff'].map(c => (
-                                 <button 
-                                    key={c} 
+                         <div className="flex flex-wrap items-center justify-center gap-1">
+                             {BRUSHES.map(([c, name]) => (
+                                 <IconButton
+                                    key={c}
+                                    label={`${name} marks`}
+                                    aria-pressed={brushColor === c}
                                     onClick={() => setBrushColor(c)}
-                                    className={cn("w-4 h-4 rounded-full border border-white/10 transition-transform", brushColor === c && "scale-125 border-white")}
-                                    style={{ backgroundColor: c }}
-                                 />
+                                    className="flex items-center justify-center w-5 h-5 rounded-full"
+                                 >
+                                    <span className={cn("block w-4 h-4 rounded-full border border-white/10 transition-transform", brushColor === c && "scale-125 border-white")} style={{ backgroundColor: c }} />
+                                 </IconButton>
                              ))}
-                             
+
                              {/* Custom Color Picker */}
-                             <label className="relative w-4 h-4 rounded-full border border-dashed border-white/30 flex items-center justify-center cursor-pointer hover:border-white/80 overflow-hidden">
-                                <input 
-                                    type="color" 
+                             <label className="tap relative w-4 h-4 rounded-full border border-dashed border-white/30 flex items-center justify-center cursor-pointer hover:border-white/80 overflow-hidden focus-within:ring-2 focus-within:ring-indigo-400">
+                                <input
+                                    type="color"
+                                    aria-label="Custom mark colour"
                                     className="absolute inset-0 w-full h-full opacity-0 cursor-pointer p-0"
                                     onChange={(e) => setBrushColor(e.target.value)}
                                 />
-                                <Plus size={8} className="text-white/50" />
+                                <Plus size={8} className="text-white/60" />
                              </label>
                              {/* Show currently selected custom color if not in presets */}
-                             {!['#ef4444', '#22c55e', '#3b82f6', '#ffffff'].includes(brushColor) && (
-                                <div 
+                             {!BRUSHES.some(([c]) => c === brushColor) && (
+                                <div
                                     className="w-4 h-4 rounded-full border border-white scale-125 ml-1"
                                     style={{ backgroundColor: brushColor }}
                                 />
                              )}
                          </div>
 
-                         <div className="h-6 w-px bg-white/10" />
+                         <div className="h-6 w-px bg-white/10 max-sm:hidden" />
 
                          {/* History */}
                          <div className="flex items-center gap-1">
-                            <button onClick={() => changeDraft(d => ({ shapes: d.shapes.slice(0, -1) }))} title="Remove the last mark" className="p-2 text-white/50 hover:text-white"><Undo2 size={16} /></button>
-                            <button onClick={() => variantId && clearDraft(variantId)} title="Clear marks and text" className="p-2 text-white/50 hover:text-red-400"><Eraser size={16} /></button>
+                            <IconButton label="Remove the last mark" onClick={() => changeDraft(d => ({ shapes: d.shapes.slice(0, -1) }))} className="flex items-center justify-center p-2 text-white/60 hover:text-white"><Undo2 size={16} /></IconButton>
+                            <IconButton label="Clear marks and text" onClick={() => variantId && clearDraft(variantId)} className="flex items-center justify-center p-2 text-white/60 hover:text-red-400"><Eraser size={16} /></IconButton>
                          </div>
                     </div>
-                    
+
                     {/* Prompt Input */}
-                    <div className="bg-[#18181b] border border-white/10 rounded-full p-1 pl-4 flex items-center w-[400px] shadow-2xl">
+                    <div className="bg-[#18181b] border border-white/10 rounded-full p-1 pl-4 flex items-center w-full max-w-[400px] pointer-events-auto shadow-2xl">
                         <input 
                             autoFocus
                             type="text" 
+                            aria-label="What should change?"
                             value={chatInput}
                             onChange={(e) => changeDraft(() => ({ text: e.target.value }))}
                             onKeyDown={(e) => e.key === 'Enter' && handleSendFeedback()}
                             placeholder="Add to chat (e.g., 'Make the box blue')..."
-                            className="bg-transparent border-none outline-none text-sm text-white placeholder:text-white/30 flex-1"
+                            className="bg-transparent border-none outline-none text-sm text-white placeholder:text-white/60 flex-1 min-w-0"
                         />
-                        <button 
-                            aria-label="Send"
+                        <IconButton
+                            label="Send"
                             onClick={handleSendFeedback}
-                            className="p-2 bg-indigo-500 rounded-full text-white hover:bg-indigo-600 transition-colors"
+                            className="shrink-0 flex items-center justify-center p-2 bg-indigo-500 rounded-full text-white hover:bg-indigo-600 transition-colors"
                         >
                             <Send size={16} />
-                        </button>
+                        </IconButton>
                     </div>
                 </div>
             )}
              
              {/* Full Screen Close Button Floating */}
              {isFullScreen && (
-                <button 
+                <IconButton
+                    label="Close full screen"
                     onClick={() => setIsFullScreen(false)}
-                    className="fixed top-4 right-4 z-[60] bg-black/50 hover:bg-red-500 text-white p-2 rounded-full backdrop-blur-md transition-all border border-white/10"
+                    className="fixed top-4 right-4 z-[60] flex items-center justify-center bg-black/50 hover:bg-red-600 text-white p-2 rounded-full backdrop-blur-md transition-all border border-white/10"
                 >
                     <X size={20} />
-                </button>
+                </IconButton>
              )}
         </div>
     );

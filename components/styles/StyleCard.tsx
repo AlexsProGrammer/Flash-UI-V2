@@ -74,7 +74,7 @@ export const StyleCard = ({ spec, selected, title, children }: {
                     ))}
                 </div>
                 {title ?? <div className="text-sm font-semibold truncate">{spec.name}</div>}
-                <p className="text-xs text-white/50 leading-relaxed line-clamp-3 flex-1">{spec.concept}</p>
+                <p className="text-xs text-white/60 leading-relaxed line-clamp-3 flex-1">{spec.concept}</p>
                 {children}
             </div>
         </div>

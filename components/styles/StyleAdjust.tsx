@@ -59,7 +59,7 @@ const Slider = ({ label, min, max, step, start, format, onChange, onCommit }: Sl
 
     return (
         <label className="block">
-            <span className="flex justify-between text-[10px] uppercase font-bold text-white/40 mb-1">
+            <span className="flex justify-between text-[10px] uppercase font-bold text-white/60 mb-1">
                 {label} <span className="font-mono normal-case">{format(value)}</span>
             </span>
             <input
@@ -88,8 +88,8 @@ export const StyleAdjust = ({ projectId, variant }: { projectId: string; variant
     }), [variables]);
 
     const busy = variant.status === 'generating' || variant.status === 'streaming';
-    if (busy) return <p className="px-4 py-6 text-xs text-white/40">The style can be adjusted once the design is finished.</p>;
-    if (variant.currentFiles.length === 0) return <p className="px-4 py-6 text-xs text-white/40">There is nothing to adjust yet.</p>;
+    if (busy) return <p className="px-4 py-6 text-xs text-white/60">The style can be adjusted once the design is finished.</p>;
+    if (variant.currentFiles.length === 0) return <p className="px-4 py-6 text-xs text-white/60">There is nothing to adjust yet.</p>;
 
     const commit = (label: string, change: (files: FileAsset[]) => FileAsset[]) => {
         applyToVariant(projectId, variant.id, change, `Adjust: ${label}`);
@@ -162,7 +162,7 @@ export const StyleAdjust = ({ projectId, variant }: { projectId: string; variant
             {size !== undefined && slider('Type size', { min: 0.8, max: 1.3, step: 0.025, start: 1, format: percent }, value => ({ '--text-size': scaleLength(size, value) }))}
             {(display !== undefined || body !== undefined) && (
                 <label className="block">
-                    <span className="block text-[10px] uppercase font-bold text-white/40 mb-1">Font pair</span>
+                    <span className="block text-[10px] uppercase font-bold text-white/60 mb-1">Font pair</span>
                     <select
                         value=""
                         onChange={e => {
@@ -180,7 +180,7 @@ export const StyleAdjust = ({ projectId, variant }: { projectId: string; variant
             )}
             {missing && (
                 <div className="pt-2 border-t border-white/5 space-y-2">
-                    <p className="text-xs text-white/40">
+                    <p className="text-xs text-white/60">
                         {Object.keys(variables).length === 0 ? 'This design has no style variables.' : 'Some controls are missing, because this design has no variable for them.'}
                     </p>
                     <button

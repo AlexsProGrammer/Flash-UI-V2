@@ -37,12 +37,12 @@ export const VariantError = ({ projectId, variant, banner }: VariantErrorProps) 
 
     return (
         <div
-            role="alert"
             className={cn(
                 'flex items-center gap-3 text-center',
                 banner
                     ? 'flex-wrap justify-center bg-[#18181b]/95 border border-amber-500/30 rounded-lg px-3 py-2 shadow-xl'
-                    : 'w-full h-full flex-col justify-center bg-[#09090b] p-4'
+                    // Clicks next to the buttons pass through, so that a card can be opened
+                    : 'w-full h-full flex-col justify-center bg-[#09090b] p-4 pointer-events-none [&_button]:pointer-events-auto [&_button]:relative [&_button]:z-30 [&_select]:pointer-events-auto [&_select]:relative [&_select]:z-30'
             )}
             // Inside a dashboard card, a click would otherwise open the editor
             onClick={banner ? e => e.stopPropagation() : undefined}

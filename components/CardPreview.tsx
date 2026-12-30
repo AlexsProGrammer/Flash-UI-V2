@@ -58,8 +58,9 @@ export const CardPreview = ({ srcDoc, title, animate }: { srcDoc: string; title:
         timer.current = setTimeout(() => setSettled(srcDoc), SETTLE_TIME);
     };
 
+    // The page in a card is a picture of the design. It can't be reached with the keyboard.
     return (
-        <div ref={boxRef} className="w-full h-full">
+        <div ref={boxRef} inert className="w-full h-full">
             {near && (
                 <iframe
                     ref={frameRef}

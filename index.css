@@ -25,8 +25,8 @@ html, body {
 }
 
 #root {
-    height: 100vh;
-    width: 100vw;
+    height: 100dvh;
+    width: 100%;
     display: flex;
     flex-direction: column;
 }
@@ -605,7 +605,7 @@ html, body {
     .artifact-grid {
         grid-template-columns: 1fr;
         height: 100%;
-        max-height: 100vh;
+        max-height: 100dvh;
         overflow-y: auto;
         display: flex;
         flex-direction: column;
@@ -620,7 +620,7 @@ html, body {
     .stage-container.mode-focus .artifact-grid {
         overflow-y: hidden !important;
         pointer-events: none;
-        height: 100vh;
+        height: 100dvh;
     }
     
     .artifact-card {
@@ -679,6 +679,35 @@ html, body {
     .mask-image-b {
         -webkit-mask-image: linear-gradient(to bottom, transparent, black 20%);
         mask-image: linear-gradient(to bottom, transparent, black 20%);
+    }
+}
+
+/* === Keyboard focus === */
+/* Stronger than the `outline-none` on many fields. Monaco shows its own cursor. */
+:focus-visible:not(dialog, .monaco-editor *) {
+    outline: 2px solid #818cf8 !important;
+    outline-offset: 1px;
+}
+
+/* === Touch === */
+/* Without hover, actions that appear on hover are always shown */
+@media (hover: none) {
+    .hover-only { opacity: 1 !important; }
+}
+
+/* Targets of at least 40 x 40 px on phones and touch screens */
+@media (max-width: 639px), (pointer: coarse) {
+    button:not(.monaco-editor *),
+    select,
+    .tap {
+        min-width: 40px;
+        min-height: 40px;
+    }
+    input:not([type="checkbox"]):not([type="radio"]):not(.monaco-editor *) {
+        min-height: 40px;
+    }
+    input[type="color"]:not(.absolute) {
+        min-width: 40px;
     }
 }
 

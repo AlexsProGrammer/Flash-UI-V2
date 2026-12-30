@@ -14,8 +14,8 @@ export const showSuccess = (message: string, description?: string) => {
     return toast.success(message, {
         description,
         style: {
-            background: '#10b981',
-            borderColor: '#059669',
+            background: '#047857',
+            borderColor: '#065f46',
             color: '#ffffff',
         },
         icon: '✓',
@@ -30,8 +30,8 @@ export const showError = (message: string, description?: string, options?: Exter
         ...options,
         description,
         style: {
-            background: '#ef4444',
-            borderColor: '#dc2626',
+            background: '#b91c1c',
+            borderColor: '#991b1b',
             color: '#ffffff',
         },
         icon: '✕',
@@ -53,8 +53,8 @@ export const showInfo = (message: string, description?: string, id?: string) => 
         ...(id && { id }), // Toasts with the same id replace each other
         description,
         style: {
-            background: '#3b82f6',
-            borderColor: '#2563eb',
+            background: '#1d4ed8',
+            borderColor: '#1e40af',
             color: '#ffffff',
         },
         icon: 'ℹ',
@@ -69,8 +69,8 @@ export const showWarning = (message: string, description?: string) => {
         description,
         duration: 15000,
         style: {
-            background: '#f59e0b',
-            borderColor: '#d97706',
+            background: '#b45309',
+            borderColor: '#92400e',
             color: '#ffffff',
         },
         icon: '⚠',
@@ -83,8 +83,8 @@ export const showWarning = (message: string, description?: string) => {
 export const showLoading = (message: string) => {
     return toast.loading(message, {
         style: {
-            background: '#6366f1',
-            borderColor: '#4f46e5',
+            background: '#4338ca',
+            borderColor: '#3730a3',
             color: '#ffffff',
         },
     });

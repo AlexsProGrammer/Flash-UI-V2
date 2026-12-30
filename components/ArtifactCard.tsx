@@ -10,6 +10,7 @@ import { useProjectStore } from '../store';
 import { CardPreview } from './CardPreview';
 import { GenerationProgress } from './GenerationProgress';
 import { VariantError } from './VariantError';
+import { variantName } from '../lib/ai/styles';
 import { Layers } from 'lucide-react';
 
 interface ArtifactCardProps {
@@ -56,13 +57,19 @@ const ArtifactCard = React.memo(({
             </>
         )}
         <div 
-            className={`relative bg-[#111] border border-white/5 rounded-xl overflow-hidden cursor-pointer transition-all duration-300 hover:border-white/20 hover:-translate-y-1 hover:shadow-2xl flex flex-col h-[320px] group ${isGenerating ? 'ring-1 ring-indigo-500/50' : ''}`}
-            onClick={() => onOpen(variant.id)}
+            className={`relative bg-[#111] border border-white/5 rounded-xl overflow-hidden transition-all duration-300 hover:border-white/20 hover:-translate-y-1 hover:shadow-2xl flex flex-col h-[320px] group ${isGenerating ? 'ring-1 ring-indigo-500/50' : ''}`}
             onPointerEnter={() => setHovered(true)}
             onPointerLeave={() => setHovered(false)}
         >
+            {/* The whole card opens the design. Other controls lie above it. */}
+            <button
+                type="button"
+                onClick={() => onOpen(variant.id)}
+                aria-label={`Open ${variantName(variant)} in the editor`}
+                className="absolute inset-0 z-20 rounded-xl cursor-pointer focus-visible:!-outline-offset-2"
+            />
             {/* Header */}
-            <div className="flex items-center justify-between px-4 py-3 bg-[#09090b] border-b border-white/5 shrink-0 z-10 gap-3">
+            <div className="flex items-center justify-between px-4 py-3 bg-[#09090b] border-b border-white/5 shrink-0 gap-3">
                 <div className="flex items-center gap-2 min-w-0 flex-1">
                     {variant.name ? (
                         <span className="text-xs font-semibold text-white/90 truncate">
@@ -71,7 +78,7 @@ const ArtifactCard = React.memo(({
                     ) : null}
                     
                     {styleLabel && (
-                        <span className="text-[9px] font-mono text-white/50 bg-white/5 px-1.5 py-0.5 rounded uppercase tracking-wider truncate border border-white/5">
+                        <span className="text-[9px] font-mono text-white/60 bg-white/5 px-1.5 py-0.5 rounded uppercase tracking-wider truncate border border-white/5">
                             {styleLabel}
                         </span>
                     )}
@@ -79,8 +86,8 @@ const ArtifactCard = React.memo(({
                 
                 {forkCount > 0 && (
                     <button
-                        onClick={e => { e.stopPropagation(); onShowFamily?.(variant.id); }}
-                        className="flex items-center gap-1 text-[10px] text-white/60 hover:text-white bg-white/5 hover:bg-white/15 rounded-full px-2 py-0.5 shrink-0"
+                        onClick={() => onShowFamily?.(variant.id)}
+                        className="relative z-30 justify-center flex items-center gap-1 text-[10px] text-white/60 hover:text-white bg-white/5 hover:bg-white/15 rounded-full px-2 py-0.5 shrink-0"
                         title={`Show this design and its ${forkCount === 1 ? 'fork' : `${forkCount} forks`}`}
                         aria-label={`Show family, ${forkCount === 1 ? '1 fork' : `${forkCount} forks`}`}
                     >
@@ -95,7 +102,7 @@ const ArtifactCard = React.memo(({
                 )}
             </div>
             {origin && (
-                <div className="px-4 py-1 text-[10px] text-white/40 bg-[#09090b] border-b border-white/5 truncate shrink-0" title={origin}>{origin}</div>
+                <div className="px-4 py-1 text-[10px] text-white/60 bg-[#09090b] border-b border-white/5 truncate shrink-0" title={origin}>{origin}</div>
             )}
 
             {/* Content */}
@@ -119,17 +126,17 @@ const ArtifactCard = React.memo(({
                     <VariantError projectId={projectId} variant={variant} />
                 ) : (
                     <>
-                        <CardPreview srcDoc={srcDoc} title={variant.id} animate={hovered} />
+                        <CardPreview srcDoc={srcDoc} title={`Preview of ${variantName(variant)}`} animate={hovered} />
                 
                         {/* Hover Overlay */}
-                        <div className="absolute inset-0 bg-black/50 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center backdrop-blur-[1px]">
+                        <div aria-hidden className="absolute inset-0 bg-black/50 opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 transition-opacity flex items-center justify-center backdrop-blur-[1px]">
                             <span className="bg-white text-black px-4 py-2 rounded-full font-medium text-sm transform scale-90 group-hover:scale-100 transition-transform">
                                 Open Editor
                             </span>
                         </div>
 
                         {variant.error && (
-                            <div className="absolute inset-x-2 bottom-2">
+                            <div className="absolute inset-x-2 bottom-2 z-30">
                                 <VariantError projectId={projectId} variant={variant} banner />
                             </div>
                         )}

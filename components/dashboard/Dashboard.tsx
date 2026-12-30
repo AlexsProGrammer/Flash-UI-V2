@@ -9,11 +9,13 @@ import { useShallow } from 'zustand/react/shallow';
 import { ProjectTabs } from './ProjectTabs';
 import { InputDeck } from './InputDeck';
 import DottedGlowBackground from '../DottedGlowBackground';
-import { PlusIcon, Grid, Plus, Edit2, X, Dices, Download, Upload, FileJson, Palette } from 'lucide-react';
+import { PlusIcon, Grid, Plus, Edit2, Dices, Download, Upload, FileJson, Palette } from 'lucide-react';
 import ArtifactCard from '../ArtifactCard';
 import { StyleChoice, Variant } from '../../types';
 import { originLabel, variantName } from '../../lib/ai/styles';
-import { Modal } from '../styles/Modal';
+import { Dialog } from '../ui/Dialog';
+import { IconButton } from '../ui/IconButton';
+import { RemoveBadge } from '../ui/RemoveBadge';
 import { StylePicker, choiceLabel } from '../styles/StylePicker';
 import { showSuccess } from '../../utils/toastNotifications';
 import { requireApiKey, startNewVariant } from '../../lib/ai/jobs';
@@ -60,6 +62,13 @@ export const Dashboard = () => {
         setNewDesignPrompt(null);
         setFamilyId(null);
     }, [activeProjectId]);
+
+    const clearNewDesign = () => {
+        setNewDesignPrompt(null);
+        setNewDesignName("");
+        setNewDesignInstructions("");
+        clearAttachedImages();
+    };
 
     const usedStyles = () => Object.values(activeProject?.variants ?? {}).map(v => (v as Variant).styleDirective);
 
@@ -117,12 +126,7 @@ export const Dashboard = () => {
             images: attachedImages
         });
 
-        if (succeeded) {
-            setNewDesignPrompt(null);
-            setNewDesignName("");
-            setNewDesignInstructions("");
-            clearAttachedImages();
-        }
+        if (succeeded) clearNewDesign();
     };
 
     const randomizeNewDesignTitle = () => {
@@ -139,54 +143,59 @@ export const Dashboard = () => {
             
             <ProjectTabs />
 
-            <div className="relative z-10 flex-1 flex flex-col pt-6 overflow-hidden">
+            <main className="relative z-10 flex-1 flex flex-col pt-4 sm:pt-6 overflow-hidden">
                 {activeProject ? (
                     hasVariants ? (
-                        <div data-scroll-root className="flex-1 flex flex-col px-8 overflow-y-auto pb-12">
-                            <div className="flex items-center justify-between mb-6 shrink-0">
-                                <div className="group flex items-center gap-3">
+                        <div data-scroll-root className="flex-1 flex flex-col px-4 sm:px-8 overflow-y-auto pb-12">
+                            <div className="flex flex-wrap items-center justify-between gap-3 mb-6 shrink-0">
+                                <div className="group flex items-center gap-3 min-w-0 max-w-full">
                                     {isRenaming ? (
                                         <form onSubmit={handleRenameSubmit} onBlur={handleRenameSubmit}>
                                             <input 
                                                 name="projectTitle"
                                                 autoFocus
                                                 type="text" 
+                                                aria-label="Project name"
+                                                onKeyDown={e => { if (e.key === 'Escape') { e.currentTarget.value = activeProject.title; setIsRenaming(false); } }}
                                                 defaultValue={activeProject.title}
-                                                className="text-2xl font-bold bg-transparent border-b border-white/20 outline-none text-white min-w-[200px]"
+                                                className="text-2xl font-bold bg-transparent border-b border-white/20 outline-none text-white min-w-[200px] max-w-full"
                                             />
                                         </form>
                                     ) : (
-                                        <h2 
-                                            onClick={() => setIsRenaming(true)}
-                                            className="text-2xl font-bold text-white cursor-pointer flex items-center gap-3 hover:text-white/90"
-                                        >
-                                            {activeProject.title}
-                                            <Edit2 size={16} className="opacity-0 group-hover:opacity-50 transition-opacity" />
-                                        </h2>
+                                        <h1 className="text-2xl font-bold text-white min-w-0">
+                                            <button
+                                                onClick={() => setIsRenaming(true)}
+                                                title="Rename project"
+                                                className="max-w-full flex items-center gap-3 text-left hover:text-white/90"
+                                            >
+                                                <span className="truncate">{activeProject.title}</span>
+                                                <Edit2 size={16} aria-hidden className="shrink-0 opacity-0 group-hover:opacity-50 group-focus-within:opacity-50 hover-only transition-opacity" />
+                                            </button>
+                                        </h1>
                                     )}
                                 </div>
-                                <div className="flex items-center gap-2">
-                                    <button 
+                                <div className="flex flex-wrap items-center gap-2">
+                                    <IconButton
+                                        label="Export Project JSON"
                                         onClick={handleExportProject}
-                                        className="text-xs bg-white/5 hover:bg-white/10 px-3 py-1.5 rounded transition-colors flex items-center gap-2 text-white/70"
-                                        title="Export Project JSON"
+                                        className="text-xs bg-white/5 hover:bg-white/10 px-3 py-1.5 rounded transition-colors flex items-center gap-2 justify-center text-white/70"
                                     >
                                         <FileJson size={14} />
-                                    </button>
-                                    <button 
+                                    </IconButton>
+                                    <IconButton
+                                        label="Download All Variants (Zip)"
                                         onClick={handleDownloadAll}
-                                        className="text-xs bg-white/5 hover:bg-white/10 px-3 py-1.5 rounded transition-colors flex items-center gap-2 text-white/70"
-                                        title="Download All Variants (Zip)"
+                                        className="text-xs bg-white/5 hover:bg-white/10 px-3 py-1.5 rounded transition-colors flex items-center gap-2 justify-center text-white/70"
                                     >
                                         <Download size={14} />
-                                    </button>
+                                    </IconButton>
                                     <button
                                         onClick={() => setStyleDialog('library')}
                                         className="text-xs bg-white/5 hover:bg-white/10 px-3 py-1.5 rounded transition-colors flex items-center gap-2 text-white/70"
                                     >
                                         <Palette size={14} /> Styles
                                     </button>
-                                    <div className="w-px h-4 bg-white/10 mx-1"></div>
+                                    <div className="w-px h-4 bg-white/10 mx-1 max-sm:hidden"></div>
                                     <button 
                                         onClick={() => createProject()} 
                                         className="text-xs bg-white/10 hover:bg-white/20 px-3 py-1.5 rounded transition-colors"
@@ -216,9 +225,9 @@ export const Dashboard = () => {
                                     className="h-[320px] rounded-xl border border-dashed border-white/10 hover:border-white/30 bg-white/5 hover:bg-white/10 flex flex-col items-center justify-center gap-4 transition-all group"
                                 >
                                     <div className="w-12 h-12 rounded-full bg-white/5 flex items-center justify-center group-hover:scale-110 transition-transform">
-                                        <Plus size={24} className="text-white/40 group-hover:text-white" />
+                                        <Plus size={24} className="text-white/60 group-hover:text-white" />
                                     </div>
-                                    <span className="text-sm text-white/40 font-medium group-hover:text-white/70">Create New Design</span>
+                                    <span className="text-sm text-white/60 font-medium group-hover:text-white/70">Create New Design</span>
                                 </button>
                             </div>
                         </div>
@@ -228,11 +237,11 @@ export const Dashboard = () => {
                         </div>
                     )
                 ) : (
-                    <div className="flex flex-col items-center justify-center h-[60vh] gap-6 animate-in fade-in zoom-in duration-500">
+                    <div className="flex flex-col items-center justify-center h-[60dvh] gap-6 animate-in fade-in zoom-in duration-500">
                         <div className="w-16 h-16 bg-white/5 rounded-2xl flex items-center justify-center border border-white/10 shadow-2xl">
-                            <Grid size={32} className="text-white/40" />
+                            <Grid size={32} className="text-white/60" />
                         </div>
-                        <h1 className="text-4xl font-bold tracking-tight text-white/90">Flash UI <span className="text-white/30 font-light">v2</span></h1>
+                        <h1 className="text-4xl font-bold tracking-tight text-white/90">Flash UI <span className="text-white/60 font-light">v2</span></h1>
                         <button 
                             onClick={() => createProject()}
                             className="flex items-center gap-2 bg-white text-black px-6 py-3 rounded-full font-medium hover:scale-105 transition-transform"
@@ -242,10 +251,10 @@ export const Dashboard = () => {
                         </button>
                     </div>
                 )}
-            </div>
+            </main>
 
             {family.length > 0 && activeProject && (
-                <Modal title={`${variantName(family.find(v => v.id === familyId) ?? family[0])} and its forks`} onClose={() => setFamilyId(null)} wide>
+                <Dialog title={`${variantName(family.find(v => v.id === familyId) ?? family[0])} and its forks`} onClose={() => setFamilyId(null)} size="lg">
                     <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
                         {family.map(variant => (
                             <ArtifactCard
@@ -257,24 +266,23 @@ export const Dashboard = () => {
                             />
                         ))}
                     </div>
-                </Modal>
+                </Dialog>
             )}
 
             {/* Create Design Modal */}
             {showNewDesignModal && (
-                <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-sm p-4 animate-in fade-in duration-200">
-                    <div className="bg-[#18181b] border border-white/10 rounded-2xl w-full max-w-md max-h-full overflow-y-auto p-6 shadow-2xl scale-100 animate-in zoom-in-95 duration-200">
-                        <div className="flex items-center justify-between mb-6 border-b border-white/5 pb-4">
-                            <h3 className="text-lg font-bold text-white">Create New Design</h3>
-                            <button onClick={() => setShowNewDesignModal(false)} className="text-white/40 hover:text-white">
-                                <X size={20} />
-                            </button>
-                        </div>
-                        
+                <Dialog
+                    title="Create New Design"
+                    onClose={() => setShowNewDesignModal(false)}
+                    dirty={newDesignPrompt !== null || !!newDesignName || !!newDesignInstructions}
+                    onDiscard={clearNewDesign}
+                >
                         <div className="space-y-4">
                             <div>
-                                <label className="text-[10px] uppercase text-white/40 font-bold tracking-wider mb-2 block">Prompt</label>
+                                <label htmlFor="new-design-prompt" className="text-[10px] uppercase text-white/60 font-bold tracking-wider mb-2 block">Prompt</label>
                                 <textarea
+                                    id="new-design-prompt"
+                                    data-autofocus
                                     value={newDesignPrompt ?? activeProject?.prompt ?? ''}
                                     onChange={(e) => setNewDesignPrompt(e.target.value)}
                                     className="w-full bg-black/20 border border-white/10 rounded px-3 py-2 text-xs text-white outline-none focus:border-indigo-500/50 min-h-[60px]"
@@ -282,22 +290,23 @@ export const Dashboard = () => {
                                 ></textarea>
                             </div>
                             <div>
-                                <label className="text-[10px] uppercase text-white/40 font-bold tracking-wider mb-2 block">Style</label>
+                                <span className="text-[10px] uppercase text-white/60 font-bold tracking-wider mb-2 block">Style</span>
                                 <div className="flex gap-2">
                                     <button
                                         onClick={() => setStyleDialog('pick')}
+                                        aria-label={`Style: ${choiceLabel(newDesignStyle) || 'Let the AI decide'}. Change`}
                                         className="flex-1 min-w-0 flex items-center gap-2 bg-black/20 border border-white/10 rounded px-3 py-2 text-sm text-left hover:border-white/30"
                                     >
-                                        <Palette size={14} className="text-white/30 shrink-0" />
+                                        <Palette size={14} className="text-white/60 shrink-0" />
                                         <span className="truncate">{choiceLabel(newDesignStyle) || 'Let the AI decide'}</span>
                                     </button>
-                                    <button 
+                                    <IconButton
+                                        label="Random Style"
                                         onClick={randomizeNewDesignTitle}
-                                        className="p-2 bg-white/5 border border-white/10 rounded hover:bg-white/10 hover:text-indigo-400 transition-colors"
-                                        title="Random Style"
+                                        className="flex items-center justify-center p-2 bg-white/5 border border-white/10 rounded hover:bg-white/10 hover:text-indigo-400 transition-colors"
                                     >
                                         <Dices size={18} />
-                                    </button>
+                                    </IconButton>
                                 </div>
                             </div>
                             {activeProject && (
@@ -307,8 +316,9 @@ export const Dashboard = () => {
                                 />
                             )}
                              <div>
-                                <label className="text-[10px] uppercase text-white/40 font-bold tracking-wider mb-2 block">Variant Name (Optional)</label>
+                                <label htmlFor="new-design-name" className="text-[10px] uppercase text-white/60 font-bold tracking-wider mb-2 block">Variant Name (Optional)</label>
                                 <input 
+                                    id="new-design-name"
                                     type="text" 
                                     value={newDesignName}
                                     onChange={(e) => setNewDesignName(e.target.value)}
@@ -317,8 +327,9 @@ export const Dashboard = () => {
                                 />
                             </div>
                             <div>
-                                <label className="text-[10px] uppercase text-white/40 font-bold tracking-wider mb-2 block">Extra Instructions</label>
+                                <label htmlFor="new-design-instructions" className="text-[10px] uppercase text-white/60 font-bold tracking-wider mb-2 block">Extra Instructions</label>
                                 <textarea 
+                                    id="new-design-instructions"
                                     value={newDesignInstructions}
                                     onChange={(e) => setNewDesignInstructions(e.target.value)}
                                     className="w-full bg-black/20 border border-white/10 rounded px-3 py-2 text-xs text-white outline-none focus:border-indigo-500/50 min-h-[80px]"
@@ -327,26 +338,21 @@ export const Dashboard = () => {
                             </div>
 
                             <div>
-                                <label className="text-[10px] uppercase text-white/40 font-bold tracking-wider mb-2 block">Reference Images</label>
-                                <div className="flex flex-wrap gap-2 mb-2">
+                                <span className="text-[10px] uppercase text-white/60 font-bold tracking-wider mb-2 block">Reference Images</span>
+                                <div className="flex flex-wrap gap-4 pt-2 mb-2">
                                     {attachedImages.map((img, idx) => (
                                         <div key={idx} className="relative group">
                                             <img src={img} alt="Reference" className="h-12 w-12 object-cover rounded border border-white/10" />
-                                            <button 
-                                                onClick={() => removeAttachedImage(idx)}
-                                                className="absolute -top-1 -right-1 bg-red-500 text-white rounded-full w-3 h-3 flex items-center justify-center text-[8px] opacity-0 group-hover:opacity-100 transition-opacity"
-                                            >
-                                                <X size={8} />
-                                            </button>
+                                            <RemoveBadge label={`Remove reference image ${idx + 1}`} onClick={() => removeAttachedImage(idx)} />
                                         </div>
                                     ))}
-                                    <button 
+                                    <IconButton
+                                        label="Add Image"
                                         onClick={handleImageUploadClick}
-                                        className="h-12 w-12 rounded border border-dashed border-white/20 flex items-center justify-center text-white/20 hover:text-white hover:border-white/40 transition-colors"
-                                        title="Add Image"
+                                        className="h-12 w-12 rounded border border-dashed border-white/20 flex items-center justify-center text-white/60 hover:text-white hover:border-white/40 transition-colors"
                                     >
                                         <Upload size={14} />
-                                    </button>
+                                    </IconButton>
                                 </div>
                                 <input 
                                     type="file" 
@@ -367,8 +373,7 @@ export const Dashboard = () => {
                                 Generate Design
                             </button>
                         </div>
-                    </div>
-                </div>
+                </Dialog>
             )}
 
             {styleDialog === 'pick' && (

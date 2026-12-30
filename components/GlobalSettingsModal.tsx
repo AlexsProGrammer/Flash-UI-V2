@@ -6,11 +6,12 @@
 import React, { useState, useRef } from 'react';
 import { useProjectStore } from '../store';
 import { useShallow } from 'zustand/react/shallow';
-import { X, Key, Check, Zap, Plus } from 'lucide-react';
+import { Key, Check, Zap, Plus } from 'lucide-react';
 import { showError, showSuccess } from '../utils/toastNotifications';
 import { convertModelsArrayToObject, isValidModelId } from '../utils/validateModels';
 import { getEnvGeminiKey, getStoredGeminiKey } from '../utils/validateApiKey';
 import { AI_MODELS, migrateModelId } from '../config/models';
+import { Dialog } from './ui/Dialog';
 import { testKey, KeyTestResult } from '../lib/ai/jobs';
 
 export const GlobalSettingsModal = () => {
@@ -48,6 +49,9 @@ const SettingsDialog = () => {
         ...settings.models,
         ...selected
     });
+
+    const dirty = geminiKey !== storedKey || !!newModelId.trim()
+        || Object.keys(selected).sort().join() !== Object.keys(settings.models).sort().join();
 
     const handleKeyChange = (value: string) => {
         testRun.current++; // A running test belongs to the old key
@@ -138,21 +142,12 @@ const SettingsDialog = () => {
     );
 
     return (
-        <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/80 backdrop-blur-sm p-4 animate-in fade-in duration-200">
-            <div className="bg-[#18181b] border border-white/10 rounded-2xl w-full max-w-2xl p-6 shadow-2xl max-h-[85vh] overflow-auto">
-                <div className="flex items-center justify-between mb-6 border-b border-white/5 pb-4 sticky top-0 bg-[#18181b]">
-                    <h3 className="text-lg font-bold text-white flex items-center gap-2">
-                        <Key size={18} /> Global Settings
-                    </h3>
-                    <button onClick={() => toggleSettingsModal(false)} className="text-white/40 hover:text-white">
-                        <X size={20} />
-                    </button>
-                </div>
-
+        <Dialog title={<><Key size={18} /> Global Settings</>} size="md" dirty={dirty} onClose={() => toggleSettingsModal(false)}>
                 {/* Tabs */}
-                <div className="flex gap-4 mb-6 border-b border-white/5">
+                <div className="flex flex-wrap gap-x-4 mb-6 border-b border-white/5">
                     <button
                         onClick={() => setActiveTab('api')}
+                        aria-pressed={activeTab === 'api'}
                         className={`px-4 py-2 text-sm font-medium border-b-2 transition-colors ${
                             activeTab === 'api'
                                 ? 'border-indigo-500 text-white'
@@ -163,6 +158,7 @@ const SettingsDialog = () => {
                     </button>
                     <button
                         onClick={() => setActiveTab('models')}
+                        aria-pressed={activeTab === 'models'}
                         className={`px-4 py-2 text-sm font-medium border-b-2 transition-colors flex items-center gap-2 ${
                             activeTab === 'models'
                                 ? 'border-indigo-500 text-white'
@@ -179,8 +175,9 @@ const SettingsDialog = () => {
                     {activeTab === 'api' && (
                         <>
                             <div>
-                                <label className="text-[10px] uppercase text-white/40 font-bold tracking-wider mb-2 block">Google Gemini API Key</label>
+                                <label htmlFor="gemini-key" className="text-[10px] uppercase text-white/60 font-bold tracking-wider mb-2 block">Google Gemini API Key</label>
                                 <input 
+                                    id="gemini-key"
                                     type="password" 
                                     value={geminiKey}
                                     onChange={(e) => handleKeyChange(e.target.value)}
@@ -192,7 +189,7 @@ const SettingsDialog = () => {
                                 {keyError ? (
                                     <p className="text-[10px] text-red-400 mt-2">⚠️ {keyError}</p>
                                 ) : (
-                                    <p className="text-[10px] text-white/40 mt-2">
+                                    <p className="text-[10px] text-white/60 mt-2">
                                         Active: {storedKey ? 'the key saved in Settings' : envKey ? 'the key from the environment' : 'no key yet'}. Keys saved here stay in your browser.
                                     </p>
                                 )}
@@ -235,16 +232,16 @@ const SettingsDialog = () => {
 
                             <div className="max-h-64 overflow-y-auto border border-white/10 rounded bg-black/20 divide-y divide-white/5">
                                 {modelList.map(([id, name]) => (
-                                    <label key={id} className="flex items-center gap-3 px-3 py-2 cursor-pointer hover:bg-white/5">
+                                    <label key={id} className="tap flex items-center gap-3 px-3 py-2 cursor-pointer hover:bg-white/5">
                                         <input type="checkbox" checked={id in selected} onChange={() => toggleModel(id, name)} />
                                         <span className="text-sm text-white truncate">{name}</span>
-                                        <span className="text-[10px] font-mono text-white/40 ml-auto truncate">{id}</span>
+                                        <span className="text-[10px] font-mono text-white/60 ml-auto truncate">{id}</span>
                                     </label>
                                 ))}
                             </div>
 
                             <div>
-                                <label htmlFor="new-model-id" className="text-[10px] uppercase text-white/40 font-bold tracking-wider mb-2 block">Add a model ID by hand</label>
+                                <label htmlFor="new-model-id" className="text-[10px] uppercase text-white/60 font-bold tracking-wider mb-2 block">Add a model ID by hand</label>
                                 <div className="flex gap-2">
                                     <input
                                         id="new-model-id"
@@ -265,7 +262,7 @@ const SettingsDialog = () => {
                     )}
                 </div>
 
-                <div className="mt-8 flex justify-end gap-3 sticky bottom-0 bg-[#18181b] pt-4 border-t border-white/5">
+                <div className="mt-8 flex justify-end gap-3 bg-[#18181b] pt-4 border-t border-white/5">
                     <button 
                         onClick={() => toggleSettingsModal(false)}
                         className="text-white/60 hover:text-white px-4 py-2 text-sm"
@@ -279,7 +276,6 @@ const SettingsDialog = () => {
                         <Check size={14} /> Save Settings
                     </button>
                 </div>
-            </div>
-        </div>
+        </Dialog>
     );
 };

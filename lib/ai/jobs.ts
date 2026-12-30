@@ -8,6 +8,7 @@
 import { useProjectStore } from '../../store';
 import { FileAsset, GenerationSettings, PendingRequest, Project, StreamState, StyleChoice, StyleSpec, Variant } from '../../types';
 import { generateId } from '../../utils';
+import { announce } from '../overlayHost';
 import { applyElementChange, elementContext } from '../editor/sourceEdits';
 import { showError, showInfo, showSuccess } from '../../utils/toastNotifications';
 import { planDirections, summarizeSpec } from './artDirector';
@@ -345,6 +346,11 @@ interface RunOptions {
     resume?: boolean;
 }
 
+const spokenName = (projectId: string, variantId: string): string => {
+    const variant = findVariant(projectId, variantId);
+    return variant ? variantName(variant) : 'Design';
+};
+
 /** Runs a task for a variant and writes the result, unless it was cancelled meanwhile. */
 async function execute(
     projectId: string,
@@ -387,6 +393,7 @@ async function execute(
         if (signal.aborted) return { ok: false };
 
         finish(projectId, variantId, files, task.description);
+        announce(`${spokenName(projectId, variantId)} is ready`);
         // The annotations have been applied, also by a later Retry
         if (task.inPlace) store().clearDraft(variantId);
         return { ok: true };
@@ -397,6 +404,7 @@ async function execute(
         console.error(e);
         if (error.files?.length) keepFinished(projectId, variantId, task, mergeFiles(done, error.files));
         store().setVariantError(projectId, variantId, { kind: error.kind, message: error.message });
+        announce(`${spokenName(projectId, variantId)} failed. ${error.message}`);
         return { ok: false, error };
     } finally {
         reporter.stop();
@@ -769,6 +777,7 @@ export async function startElementChange(
 
         if (versions === 1) store().applyEdit(projectId, variantId, options[0], `Element: ${instruction}`);
         else store().setSuggestions(variantId, { elementId, instruction, base: files, options, shown: 0 });
+        announce(versions === 1 ? 'The element was changed' : `${options.length} versions are ready`);
         return true;
     } catch (e) {
         if (signal.aborted) return false;

@@ -19,8 +19,8 @@ export const BoldnessPicker = ({ value = 'bold', onChange }: {
     onChange: (value: Boldness) => void;
 }) => (
     <div>
-        <span className="text-[10px] uppercase text-white/40 font-bold tracking-wider mb-2 block">Ambition</span>
-        <div className="inline-flex bg-white/5 p-1 rounded-lg" role="group" aria-label="Ambition">
+        <span className="text-[10px] uppercase text-white/60 font-bold tracking-wider mb-2 block">Ambition</span>
+        <div className="inline-flex flex-wrap bg-white/5 p-1 rounded-lg" role="group" aria-label="Ambition">
             {(Object.keys(BOLDNESS_LABELS) as Boldness[]).map(option => (
                 <button
                     key={option}
@@ -29,13 +29,13 @@ export const BoldnessPicker = ({ value = 'bold', onChange }: {
                     aria-pressed={value === option}
                     className={cn(
                         "px-4 py-1.5 rounded text-xs transition-all",
-                        value === option ? "bg-white/10 text-white shadow-sm" : "text-white/40 hover:text-white"
+                        value === option ? "bg-white/10 text-white shadow-sm" : "text-white/60 hover:text-white"
                     )}
                 >
                     {BOLDNESS_LABELS[option]}
                 </button>
             ))}
         </div>
-        <p className="text-[10px] text-white/30 mt-1">{HINTS[value]}</p>
+        <p className="text-[10px] text-white/60 mt-1">{HINTS[value]}</p>
     </div>
 );

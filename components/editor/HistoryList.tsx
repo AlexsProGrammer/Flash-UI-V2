@@ -24,7 +24,7 @@ export const HistoryList = ({ projectId, variant }: { projectId: string; variant
     const unsaved = hasUnsavedChanges(variant);
 
     if (variant.history.length === 0) {
-        return <p className="px-4 pt-2 text-xs text-white/30">No steps yet. Changes to this design are listed here.</p>;
+        return <p className="px-4 pt-2 text-xs text-white/60">No steps yet. Changes to this design are listed here.</p>;
     }
 
     return (
@@ -35,10 +35,10 @@ export const HistoryList = ({ projectId, variant }: { projectId: string; variant
                     <li key={step.id} className={cn('flex items-center gap-2 p-2 rounded-md border', current ? 'bg-white/10 border-white/10' : 'border-transparent hover:bg-white/5')}>
                         <div className="flex-1 min-w-0">
                             <div className="text-xs text-white/80 truncate" title={step.description}>{step.description}</div>
-                            <div className="text-[10px] text-white/30">{formatTime(step.timestamp)}</div>
+                            <div className="text-[10px] text-white/60">{formatTime(step.timestamp)}</div>
                         </div>
                         {current ? (
-                            <span className="text-[10px] text-white/40">Current</span>
+                            <span className="text-[10px] text-white/60">Current</span>
                         ) : (
                             <button
                                 onClick={() => restoreStep(projectId, variant.id, step.id)}

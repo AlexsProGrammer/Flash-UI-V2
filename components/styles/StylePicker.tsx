@@ -17,7 +17,7 @@ import { SavedStyle, StyleChoice } from '../../types';
 import { cn } from '../../utils';
 import { showError, showSuccess, showUndo } from '../../utils/toastNotifications';
 import { MixStyles } from './MixStyles';
-import { Modal } from './Modal';
+import { Dialog } from '../ui/Dialog';
 import { SaveStyleDialog } from './SaveStyleDialog';
 import { StyleCard } from './StyleCard';
 
@@ -34,7 +34,7 @@ const TAB_LABELS: Record<PickerTab, string> = {
 const FIELD = "w-full bg-black/30 border border-white/10 rounded px-3 py-2 text-sm text-white outline-none focus:border-indigo-500/50";
 const TOOL = "flex items-center gap-1.5 px-3 py-1.5 rounded border border-white/10 text-xs text-white/60 hover:text-white hover:bg-white/5 disabled:opacity-30 disabled:pointer-events-none";
 const USE = "w-full py-1.5 rounded bg-white/10 hover:bg-white/20 text-xs font-medium";
-const ICON = "p-1.5 rounded text-white/30 hover:text-white hover:bg-white/10";
+const ICON = "p-1.5 rounded text-white/60 hover:text-white hover:bg-white/10";
 const GRID = "grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3";
 
 /** What a choice is called where it is shown */
@@ -68,7 +68,7 @@ export const StylePicker = ({
     };
 
     return (
-        <Modal title={title} onClose={onClose} wide>
+        <Dialog title={title} onClose={onClose} size="lg" dirty={tab === 'words' && words !== (value?.styleDirective ?? '')}>
             {tabs.length > 1 && (
                 <div role="tablist" className="flex flex-wrap gap-4 mb-4 text-xs font-medium border-b border-white/5">
                     {tabs.map(name => (
@@ -77,7 +77,7 @@ export const StylePicker = ({
                             role="tab"
                             aria-selected={tab === name}
                             onClick={() => setTab(name)}
-                            className={cn("py-2 border-b-2", tab === name ? "text-white border-indigo-500" : "text-white/40 border-transparent hover:text-white")}
+                            className={cn("py-2 border-b-2", tab === name ? "text-white border-indigo-500" : "text-white/60 border-transparent hover:text-white")}
                         >
                             {TAB_LABELS[name]}
                         </button>
@@ -100,6 +100,7 @@ export const StylePicker = ({
                 <form onSubmit={e => { e.preventDefault(); pick({ styleDirective: words.trim() }); }} className="space-y-3">
                     <input
                         autoFocus
+                        data-autofocus
                         value={words}
                         onChange={e => setWords(e.target.value)}
                         aria-label="Style in your own words"
@@ -113,7 +114,7 @@ export const StylePicker = ({
                     </div>
                 </form>
             )}
-        </Modal>
+        </Dialog>
     );
 };
 
@@ -124,7 +125,7 @@ const Discover = ({ selected, onPick }: { selected?: string; onPick: (name: stri
 
     return (
         <div className="space-y-3">
-            <input autoFocus value={search} onChange={e => setSearch(e.target.value)} aria-label="Search styles" placeholder="Search..." className={FIELD} />
+            <input autoFocus data-autofocus value={search} onChange={e => setSearch(e.target.value)} aria-label="Search styles" placeholder="Search..." className={FIELD} />
             <div className={GRID}>
                 {found.map(style => (
                     <button
@@ -132,9 +133,9 @@ const Discover = ({ selected, onPick }: { selected?: string; onPick: (name: stri
                         onClick={() => onPick(style.name)}
                         className={cn("text-left p-3 rounded-lg border bg-[#121214] hover:border-white/30", selected === style.name ? "border-indigo-500" : "border-white/10")}
                     >
-                        <span className="block text-[9px] uppercase tracking-wider text-white/30">{style.group}</span>
+                        <span className="block text-[9px] uppercase tracking-wider text-white/60">{style.group}</span>
                         <span className="block text-sm font-semibold my-1">{style.name}</span>
-                        <span className="block text-xs text-white/50">{style.description}</span>
+                        <span className="block text-xs text-white/60">{style.description}</span>
                     </button>
                 ))}
             </div>
@@ -147,7 +148,7 @@ const ProjectStyles = ({ projectId, onPick }: { projectId?: string; onPick: (cho
     const variants = Object.values(project?.variants ?? {}).filter(v => v.styleSpec);
 
     if (variants.length === 0) {
-        return <p className="py-8 text-center text-sm text-white/40">No design in this project has a style yet.</p>;
+        return <p className="py-8 text-center text-sm text-white/60">No design in this project has a style yet.</p>;
     }
     return (
         <div className={GRID}>
@@ -226,10 +227,10 @@ const MyStyles = ({ onPick }: { onPick?: (choice: StyleChoice) => void }) => {
                 <input ref={fileRef} type="file" accept=".json" className="hidden" onChange={handleImport} />
                 <input ref={imageRef} type="file" accept="image/*" className="hidden" onChange={handleImage} />
             </div>
-            {onPick && <p className="text-xs text-white/40">A saved style brings its own colours. Theme and brand colours don't apply to it.</p>}
+            {onPick && <p className="text-xs text-white/60">A saved style brings its own colours. Theme and brand colours don't apply to it.</p>}
 
             {found.length === 0 ? (
-                <p className="py-8 text-center text-sm text-white/40">
+                <p className="py-8 text-center text-sm text-white/60">
                     {all.length === 0 ? 'No saved styles yet. Save one from the menu of a design.' : 'No style matches.'}
                 </p>
             ) : (
@@ -247,7 +248,7 @@ const MyStyles = ({ onPick }: { onPick?: (choice: StyleChoice) => void }) => {
                                     onBlur={submitRename}
                                     onKeyDown={e => {
                                         if (e.key === 'Enter') submitRename();
-                                        else if (e.key === 'Escape') { e.stopPropagation(); setRenaming(undefined); }
+                                        else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); setRenaming(undefined); }
                                     }}
                                     className="w-full bg-black/50 border border-indigo-500/50 rounded px-1 text-sm text-white outline-none"
                                 />

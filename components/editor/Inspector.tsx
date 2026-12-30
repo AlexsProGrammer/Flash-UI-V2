@@ -30,7 +30,7 @@ interface InspectorProps {
 
 const SUGGESTIONS = ['Calmer', 'Bolder', 'More space'];
 
-const LABEL = "text-[10px] uppercase font-bold text-white/40";
+const LABEL = "text-[10px] uppercase font-bold text-white/60";
 const FIELD = "w-full bg-black/30 border border-white/10 rounded px-2 py-1.5 text-xs text-white outline-none focus:border-indigo-500/50";
 const BUTTON = "px-2 py-1 rounded border border-white/10 text-xs text-white/60 hover:text-white hover:bg-white/5 transition-colors disabled:opacity-30 disabled:pointer-events-none";
 
@@ -105,7 +105,7 @@ function Slider({ label, initial, min, max, step = 1, unit, onPreview, onCommit 
         <label className="block">
             <span className="flex justify-between">
                 <span className={LABEL}>{label}</span>
-                <span className="text-[10px] text-white/40 font-mono">{value}{unit}</span>
+                <span className="text-[10px] text-white/60 font-mono">{value}{unit}</span>
             </span>
             <input
                 type="range"
@@ -253,7 +253,7 @@ function Fields({ projectId, variant, selected, element, onSelect, onSelectAfter
                         <select aria-label="Class" value={className} onChange={e => setChosenClass(e.target.value)} className={FIELD}>
                             {element.classes.map(name => <option key={name} value={name}>.{name}</option>)}
                         </select>
-                    ) : <p className="text-[10px] text-white/40 font-mono">.{className}</p>
+                    ) : <p className="text-[10px] text-white/60 font-mono">.{className}</p>
                 )}
             </div>
 
@@ -354,7 +354,7 @@ function VersionPicker({ projectId, variantId }: { projectId: string; variantId:
                 ))}
             </div>
             <div className="flex gap-1">
-                <button onClick={use} className="flex-1 px-2 py-1 rounded bg-indigo-500 text-xs text-white hover:bg-indigo-600">Use this one</button>
+                <button onClick={use} className="flex-1 px-2 py-1 rounded bg-indigo-600 text-xs text-white hover:bg-indigo-700">Use this one</button>
                 <button onClick={() => setSuggestions(variantId, undefined)} className={BUTTON}>Discard</button>
             </div>
         </div>
@@ -376,12 +376,12 @@ export const Inspector = (props: InspectorProps) => {
     }, [outdated, variant.id]);
 
     return (
-        <aside aria-label="Inspector" className="w-64 shrink-0 h-full overflow-y-auto border-l border-white/10 bg-[#09090b] p-3 space-y-4">
+        <section aria-label="Inspector" className="w-full md:w-64 shrink-0 max-h-[45%] md:max-h-none md:h-full overflow-y-auto border-t md:border-t-0 md:border-l border-white/10 bg-[#09090b] p-3 space-y-4">
             {!selected || !element ? (
-                <p className="text-xs text-white/40">Click an element in the preview. Double-click to edit its text. Press Escape for the parent.</p>
+                <p className="text-xs text-white/60">Click an element in the preview. Double-click to edit its text. Press Escape for the parent.</p>
             ) : (
                 <>
-                    <nav aria-label="Path" className="flex flex-wrap items-center gap-x-1 text-[11px] font-mono text-white/40">
+                    <nav aria-label="Path" className="flex flex-wrap items-center gap-x-1 text-[11px] font-mono text-white/60">
                         {selected.path.map((step, i) => (
                             <React.Fragment key={step.id}>
                                 {i > 0 && <span>&gt;</span>}
@@ -402,6 +402,6 @@ export const Inspector = (props: InspectorProps) => {
                     )}
                 </>
             )}
-        </aside>
+        </section>
     );
 };

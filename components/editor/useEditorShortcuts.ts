@@ -16,7 +16,7 @@ export function runShortcut(action: ShortcutAction) {
     const store = useProjectStore.getState();
     const project = store.activeProjectId ? store.projects[store.activeProjectId] : null;
     const variant = project?.activeVariantId ? project.variants[project.activeVariantId] : null;
-    if (!project || !variant || store.isSettingsOpen) return;
+    if (!project || !variant || document.querySelector('dialog[open]')) return;
     if (variant.status === 'generating' || variant.status === 'streaming') return;
 
     if (action === 'save') {

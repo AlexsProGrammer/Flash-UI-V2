@@ -8,7 +8,7 @@ import { mixStyles, requireApiKey } from '../../lib/ai/jobs';
 import { MIX_GROUPS, MixChoice } from '../../lib/ai/styles';
 import { SavedStyle } from '../../types';
 import { cn } from '../../utils';
-import { Modal } from './Modal';
+import { Dialog } from '../ui/Dialog';
 import { SaveStyleDialog } from './SaveStyleDialog';
 import { StyleCard } from './StyleCard';
 
@@ -27,7 +27,7 @@ export const MixStyles = ({ styles, onClose }: { styles: SavedStyle[]; onClose: 
     }
 
     return (
-        <Modal title="Mix two styles" onClose={onClose}>
+        <Dialog title="Mix two styles" onClose={onClose}>
             <div className="grid grid-cols-2 gap-3 mb-4">
                 {(['a', 'b'] as const).map(side => (
                     <div key={side} className="space-y-2 min-w-0">
@@ -53,7 +53,7 @@ export const MixStyles = ({ styles, onClose }: { styles: SavedStyle[]; onClose: 
                                     key={side}
                                     aria-pressed={choice[key] === side}
                                     onClick={() => setChoice({ ...choice, [key]: side })}
-                                    className={cn("px-4 py-1 rounded uppercase", choice[key] === side ? "bg-white/15 text-white" : "text-white/40 hover:text-white")}
+                                    className={cn("px-4 py-1 rounded uppercase", choice[key] === side ? "bg-white/15 text-white" : "text-white/60 hover:text-white")}
                                 >
                                     {side}
                                 </button>
@@ -71,6 +71,6 @@ export const MixStyles = ({ styles, onClose }: { styles: SavedStyle[]; onClose: 
                     Mix
                 </button>
             </div>
-        </Modal>
+        </Dialog>
     );
 };
