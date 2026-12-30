@@ -8,9 +8,10 @@ import { useProjectStore } from '../../store';
 import { 
     Sparkles, Settings2, Trash2, Plus, Zap, Cpu, Dices, ChevronDown, LayoutTemplate, Palette, X, Edit2, Upload
 } from 'lucide-react';
-import { cn, generateId } from '../../utils';
-import { showSuccess, showError, showInfo } from '../../utils/toastNotifications';
-import { aiService } from '../../lib/ai/service';
+import { cn } from '../../utils';
+import { showSuccess, showError } from '../../utils/toastNotifications';
+import { startBrief } from '../../lib/ai/jobs';
+import { useAttachedImages } from '../useAttachedImages';
 import { RANDOM_STYLES, INITIAL_PLACEHOLDERS } from '../../constants';
 import { importProjectFromJson } from '../../lib/export';
 import { convertModelsObjectToArray } from '../../utils/validateModels';
@@ -32,15 +33,15 @@ const DEFAULT_COLORS = [
 export const InputDeck = () => {
     const { 
         projects, activeProjectId, updateProject, updateCardConfig, addCardConfig, 
-        removeCardConfig, updateProjectSettings, addVariant, setViewMode, settings: globalSettings,
-        updateVariantStatus, setFiles, saveCheckpoint, toggleSettingsModal, importProject
+        removeCardConfig, updateProjectSettings, setViewMode, settings: globalSettings,
+        importProject
     } = useProjectStore();
 
     const [showSettings, setShowSettings] = useState(false);
     const [configCardId, setConfigCardId] = useState<string | null>(null);
     const [customColors, setCustomColors] = useState<string[]>([]);
     const [editingCardName, setEditingCardName] = useState<string | null>(null);
-    const [attachedImages, setAttachedImages] = useState<string[]>([]);
+    const { images: attachedImages, addFromInput: handleImageChange, remove: removeAttachedImage } = useAttachedImages();
     const [placeholderIndex, setPlaceholderIndex] = useState(0);
     const fileInputRef = useRef<HTMLInputElement>(null);
     const imageInputRef = useRef<HTMLInputElement>(null);
@@ -65,26 +66,6 @@ export const InputDeck = () => {
 
     const handleImageUploadClick = () => {
         imageInputRef.current?.click();
-    };
-
-    const handleImageChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-        const files = e.target.files;
-        if (files) {
-            Array.from(files).forEach(file => {
-                const reader = new FileReader();
-                reader.onloadend = () => {
-                    if (typeof reader.result === 'string') {
-                        setAttachedImages(prev => [...prev, reader.result as string]);
-                    }
-                };
-                reader.readAsDataURL(file);
-            });
-        }
-        if (e.target) e.target.value = '';
-    };
-
-    const removeAttachedImage = (index: number) => {
-        setAttachedImages(prev => prev.filter((_, i) => i !== index));
     };
 
     const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -137,109 +118,10 @@ export const InputDeck = () => {
         updateCardConfig(activeProject.id, cardId, { styleDirective: randomStyle });
     };
 
-    const handleGenerate = async () => {
+    const handleGenerate = () => {
         if (!activeProject.prompt.trim()) return;
-        
-        const apiKey = globalSettings.apiKeys.gemini;
-        
-        // Comprehensive API key validation
-        if (!apiKey || apiKey.trim().length === 0) {
-            showError("✕ Gemini API Key is required. Please add it in Settings.");
-            toggleSettingsModal(true);
-            return;
-        }
-        
-        if (!apiKey.startsWith('AIza')) {
-            showError("✕ Invalid API Key format. It should start with 'AIza'. Please check Settings.");
-            toggleSettingsModal(true);
-            return;
-        }
-
-        showInfo("⟳ Generating Variants...");
-        
-        // Generate a creative title for the project
-        aiService.generateProjectTitle(activeProject.prompt, apiKey)
-            .then(title => {
-                updateProject(activeProject.id, { title });
-            })
-            .catch(err => {
-                console.error("Title generation failed", err);
-                if (err.message.includes("API Key")) {
-                    showError("✕ " + err.message);
-                    toggleSettingsModal(true);
-                }
-            });
-
         setViewMode('dashboard');
-        
-        activeProject.cardConfigs.forEach(async (card, index) => {
-            const variantId = generateId();
-            
-            // Initial optimistic variant
-            addVariant(activeProject.id, {
-                id: variantId,
-                rootId: variantId, 
-                name: card.name || "", 
-                styleDirective: card.styleDirective,
-                isMain: true, 
-                parentId: undefined,
-                history: [],
-                historyIndex: -1,
-                status: 'generating',
-                streamedCode: "// Connecting to Neural Network...",
-                settings: { 
-                    ...activeProject.globalSettings,
-                    ...card.settings
-                },
-                currentFiles: []
-            });
-
-            try {
-                const combinedPrompt = `
-Create a stunning, high-fidelity UI for: "${activeProject.prompt}".
-
-**CONCEPTUAL DIRECTION: ${card.styleDirective}**
-Interpret this as a physical/material metaphor. Let it drive every design decision — typography, color palette, textures, animations, and layout composition. Commit fully to this aesthetic.
-
-${card.settings?.customInstructions ? `**Additional Instructions:** ${card.settings.customInstructions}` : ''}
-**Application Type:** ${activeProject.globalSettings.appType}.
-${activeProject.globalSettings.theme ? `**Theme:** ${activeProject.globalSettings.theme} mode.` : ''}
-${activeProject.globalSettings.colors?.length ? `**Brand Colors:** ${activeProject.globalSettings.colors.join(', ')}.` : ''}
-                `;
-
-                const files = await aiService.generateCode(
-                    combinedPrompt, 
-                    { ...activeProject.globalSettings, ...card.settings }, 
-                    apiKey,
-                    attachedImages
-                );
-
-                setFiles(activeProject.id, variantId, files);
-                updateVariantStatus(activeProject.id, variantId, 'idle');
-                saveCheckpoint(activeProject.id, variantId, 'Initial Generation');
-
-            } catch (error) {
-                console.error(error);
-                const errorMessage = error instanceof Error ? error.message : "Unknown error occurred";
-                
-                // Check if it's an API key issue
-                if (errorMessage.includes("API Key") || errorMessage.includes("apiKey")) {
-                    updateVariantStatus(activeProject.id, variantId, 'error', "// Error: Missing or invalid API Key.\n// Please check your Gemini API Key in Settings.");
-                    showError("✕ " + errorMessage);
-                    toggleSettingsModal(true);
-                } else if (errorMessage.includes("401") || errorMessage.includes("403") || errorMessage.includes("Unauthorized")) {
-                    updateVariantStatus(activeProject.id, variantId, 'error', "// Error: API Key is invalid or unauthorized.\n// Please verify your API Key in Settings.");
-                    showError("✕ API Key is invalid. Please check your API key in Settings.");
-                    toggleSettingsModal(true);
-                } else if (errorMessage.includes("quota")) {
-                    updateVariantStatus(activeProject.id, variantId, 'error', "// Error: API quota exceeded. Please try again later.");
-                    showError("✕ API quota exceeded. Please try again later.");
-                } else {
-                    updateVariantStatus(activeProject.id, variantId, 'error', "// Error generating code. Please check your API Key and try again.");
-                    showError("✕ Generation failed. Check API Key and try again.");
-                }
-            }
-        });
+        startBrief(activeProject.id, attachedImages);
     };
 
     const toggleColor = (color: string) => {
@@ -346,6 +228,10 @@ ${activeProject.globalSettings.colors?.length ? `**Brand Colors:** ${activeProje
                                 value={activeProject.globalSettings.model}
                                 onChange={(e) => updateProjectSettings(activeProject.id, { model: e.target.value })}
                             >
+                                {/* Keep the project's model visible if it was removed in Settings */}
+                                {!globalSettings.models[activeProject.globalSettings.model] && (
+                                    <option value={activeProject.globalSettings.model}>{activeProject.globalSettings.model}</option>
+                                )}
                                 {convertModelsObjectToArray(globalSettings.models).map(model => (
                                     <option key={model.id} value={model.id}>{model.name}</option>
                                 ))}

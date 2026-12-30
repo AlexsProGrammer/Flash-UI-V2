@@ -11,17 +11,16 @@ import DottedGlowBackground from '../DottedGlowBackground';
 import { PlusIcon, Grid, Plus, Edit2, X, Dices, Download, Upload, FileJson } from 'lucide-react';
 import ArtifactCard from '../ArtifactCard';
 import { Variant } from '../../types';
-import { showSuccess, showError } from '../../utils/toastNotifications';
-import { generateId } from '../../utils';
-import { aiService } from '../../lib/ai/service';
+import { showSuccess } from '../../utils/toastNotifications';
+import { requireApiKey, startNewVariant } from '../../lib/ai/jobs';
+import { useAttachedImages } from '../useAttachedImages';
 import { RANDOM_STYLES } from '../../constants';
 import { downloadProjectAsZip, exportProjectAsJson, importProjectFromJson } from '../../lib/export';
 
 export const Dashboard = () => {
     const { 
         projects, activeProjectId, createProject, setViewMode, setActiveVariant,
-        renameProject, addVariant, updateProject, settings: globalSettings,
-        updateVariantStatus, setFiles, saveCheckpoint, toggleSettingsModal
+        renameProject
     } = useProjectStore();
 
     const [isRenaming, setIsRenaming] = useState(false);
@@ -31,7 +30,10 @@ export const Dashboard = () => {
     const [newDesignTitle, setNewDesignTitle] = useState("New Style");
     const [newDesignName, setNewDesignName] = useState("");
     const [newDesignInstructions, setNewDesignInstructions] = useState("");
-    const [attachedImages, setAttachedImages] = useState<string[]>([]);
+    const {
+        images: attachedImages, addFromInput: handleImageChange,
+        remove: removeAttachedImage, clear: clearAttachedImages
+    } = useAttachedImages();
     const imageInputRef = useRef<HTMLInputElement>(null);
 
     const activeProject = activeProjectId ? projects[activeProjectId] : null;
@@ -39,26 +41,6 @@ export const Dashboard = () => {
 
     const handleImageUploadClick = () => {
         imageInputRef.current?.click();
-    };
-
-    const handleImageChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-        const files = e.target.files;
-        if (files) {
-            Array.from(files).forEach(file => {
-                const reader = new FileReader();
-                reader.onloadend = () => {
-                    if (typeof reader.result === 'string') {
-                        setAttachedImages(prev => [...prev, reader.result as string]);
-                    }
-                };
-                reader.readAsDataURL(file);
-            });
-        }
-        if (e.target) e.target.value = '';
-    };
-
-    const removeAttachedImage = (index: number) => {
-        setAttachedImages(prev => prev.filter((_, i) => i !== index));
     };
 
     const handleCardClick = (variantId: string) => {
@@ -92,90 +74,22 @@ export const Dashboard = () => {
     };
 
     const handleCreateDesign = async () => {
-        if (!activeProject) return;
-
-        const apiKey = globalSettings.apiKeys.gemini;
-        
-        // Comprehensive API key validation
-        if (!apiKey || apiKey.trim().length === 0) {
-            showError("✕ Gemini API Key is required. Please add it in Settings.");
-            toggleSettingsModal(true);
-            return;
-        }
-        
-        if (!apiKey.startsWith('AIza')) {
-            showError("✕ Invalid API Key format. It should start with 'AIza'. Please check Settings.");
-            toggleSettingsModal(true);
-            return;
-        }
-
-        const variantId = generateId();
-        
-        addVariant(activeProject.id, {
-            id: variantId,
-            rootId: variantId,
-            name: newDesignName || "", 
-            styleDirective: newDesignTitle,
-            isMain: true,
-            parentId: undefined,
-            history: [],
-            historyIndex: -1,
-            status: 'generating',
-            streamedCode: "// Connecting to AI Service...",
-            settings: { ...activeProject.globalSettings, customInstructions: newDesignInstructions },
-            currentFiles: []
-        });
-
+        // Keep the form open if there is no key
+        if (!activeProject || !requireApiKey()) return;
         setShowNewDesignModal(false);
 
-        try {
-            const combinedPrompt = `
-Create a stunning, high-fidelity UI for the project: "${activeProject.title}".
+        const succeeded = await startNewVariant(activeProject.id, {
+            styleDirective: newDesignTitle,
+            name: newDesignName,
+            instructions: newDesignInstructions,
+            images: attachedImages
+        });
 
-**CONCEPTUAL DIRECTION: ${newDesignTitle}**
-Interpret this as a physical/material metaphor. Let it drive every design decision — typography, color palette, textures, animations, and layout composition. Commit fully to this aesthetic.
-
-${newDesignInstructions ? `**Additional Instructions:** ${newDesignInstructions}` : ''}
-**Application Type:** ${activeProject.globalSettings.appType}.
-${activeProject.globalSettings.theme ? `**Theme:** ${activeProject.globalSettings.theme} mode.` : ''}
-            `;
-
-            const files = await aiService.generateCode(
-                combinedPrompt,
-                { ...activeProject.globalSettings, customInstructions: newDesignInstructions },
-                apiKey,
-                attachedImages
-            );
-            
-            setFiles(activeProject.id, variantId, files);
-            updateVariantStatus(activeProject.id, variantId, 'idle');
-            saveCheckpoint(activeProject.id, variantId, 'Initial Create');
-            
+        if (succeeded) {
             setNewDesignTitle("New Style");
             setNewDesignName("");
             setNewDesignInstructions("");
-            setAttachedImages([]);
-
-        } catch (e) {
-            console.error(e);
-            const errorMessage = e instanceof Error ? e.message : "Unknown error occurred";
-            
-            // Check if it's an API key issue
-            if (errorMessage.includes("API Key") || errorMessage.includes("apiKey")) {
-                updateVariantStatus(activeProject.id, variantId, 'error', "// Error: Missing or invalid API Key.\n// Please check your Gemini API Key in Settings.");
-                showError("✕ " + errorMessage);
-                toggleSettingsModal(true);
-            } else if (errorMessage.includes("401") || errorMessage.includes("403") || errorMessage.includes("Unauthorized")) {
-                updateVariantStatus(activeProject.id, variantId, 'error', "// Error: API Key is invalid or unauthorized.\n// Please verify your API Key in Settings.");
-                showError("✕ API Key is invalid. Please check your API key in Settings.");
-                toggleSettingsModal(true);
-            } else if (errorMessage.includes("quota")) {
-                updateVariantStatus(activeProject.id, variantId, 'error', "// Error: API quota exceeded. Please try again later.");
-                showError("✕ API quota exceeded. Please try again later.");
-            } else {
-                updateVariantStatus(activeProject.id, variantId, 'error', "// Error generating code. Please check your API Key and try again.");
-                showError("✕ Failed to generate design. Please check your API Key.");
-            }
+            clearAttachedImages();
         }
     };
 

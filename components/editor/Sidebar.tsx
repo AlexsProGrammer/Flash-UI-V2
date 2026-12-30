@@ -9,20 +9,19 @@ import {
     ChevronLeft, Layers, Plus, MoreHorizontal, GitBranch, CheckCircle, Trash2, Edit2, Maximize,
     File, FileCode, FileType, Monitor, Code, Zap, X, Dices, Download
 } from 'lucide-react';
-import { cn, generateId } from '../../utils';
+import { cn } from '../../utils';
 import { Variant } from '../../types';
-import { showSuccess, showError, showInfo } from '../../utils/toastNotifications';
-import { aiService } from '../../lib/ai/service';
+import { showSuccess } from '../../utils/toastNotifications';
+import { requireApiKey, startDerivedVariant } from '../../lib/ai/jobs';
 import { RANDOM_STYLES } from '../../constants';
 import { downloadVariantAsZip } from '../../lib/export';
 
 export const Sidebar = () => {
     const { 
         projects, activeProjectId, setViewMode, setActiveVariant, 
-        addVariant, deleteVariant, renameVariant, updateFile,
+        deleteVariant, renameVariant, updateFile,
         addFile, deleteFile, renameFile, toggleFileOpen, 
-        setEditorMode, setActiveFile, editorMode, settings,
-        updateVariantStatus, setFiles, saveCheckpoint
+        setEditorMode, setActiveFile, editorMode
     } = useProjectStore();
 
     const [tab, setTab] = useState<'variants' | 'files'>('variants');
@@ -76,149 +75,23 @@ export const Sidebar = () => {
         setMenuOpenId(null);
     };
 
-    const handleForkVariant = async () => {
-         if (!forkSourceId) return;
-         const sourceVar = project.variants[forkSourceId];
-         if (!sourceVar) return;
-
-         const apiKey = settings.apiKeys.gemini;
-         if (!apiKey) {
-            showError("✗ API Key missing");
-            return;
-         }
-
-         const newId = generateId();
-         
-         addVariant(project.id, {
-             id: newId,
-             rootId: sourceVar.rootId || sourceVar.id,
-             name: forkName || `Fork of ${sourceVar.name}`,
-             isMain: false,
-             parentId: sourceVar.id,
-             history: [],
-             historyIndex: -1,
-             status: 'generating',
-             streamedCode: "// Forking and Modifying...",
-             settings: { ...sourceVar.settings, customInstructions: forkInstructions },
-             currentFiles: []
-         });
-
-         setActiveVariant(project.id, newId);
-         setForkModalOpen(false);
-
-         try {
-             // Deep copy current files
-             const filesCopy = JSON.parse(JSON.stringify(sourceVar.currentFiles));
-             
-             if (forkInstructions.trim()) {
-                 const newFiles = await aiService.modifyCode(filesCopy, forkInstructions, apiKey);
-                 setFiles(project.id, newId, newFiles);
-                 updateVariantStatus(project.id, newId, 'idle');
-                 saveCheckpoint(project.id, newId, `Fork with: ${forkInstructions}`);
-             } else {
-                 setFiles(project.id, newId, filesCopy);
-                 updateVariantStatus(project.id, newId, 'idle');
-                 saveCheckpoint(project.id, newId, 'Direct Fork');
-             }
-
-         } catch (e) {
-             console.error(e);
-             updateVariantStatus(project.id, newId, 'error', "// Error processing fork");
-             showError("✗ Forking failed");
-         }
+    const handleForkVariant = () => {
+        if (!forkSourceId) return;
+        // Keep the form open if the AI is needed and there is no key
+        if (forkInstructions.trim() && !requireApiKey()) return;
+        setForkModalOpen(false);
+        startDerivedVariant(project.id, forkSourceId, { kind: 'fork', name: forkName, instruction: forkInstructions });
     };
 
-    const handleRandomVariation = async () => {
+    const handleRandomVariation = () => {
         if (!variant) return;
-
-        const apiKey = settings.apiKeys.gemini;
-        if (!apiKey) {
-           showError("✗ API Key missing");
-           return;
-        }
-
-        const newId = generateId();
-        const randomStyle = RANDOM_STYLES[Math.floor(Math.random() * RANDOM_STYLES.length)];
-
-        addVariant(project.id, {
-            id: newId,
-            rootId: variant.rootId || variant.id,
-            name: `Mix: ${randomStyle}`,
-            styleDirective: randomStyle,
-            isMain: false,
-            parentId: variant.id,
-            history: [],
-            historyIndex: -1,
-            status: 'generating',
-            streamedCode: `// Applying Radical Style Transfer: ${randomStyle}...`,
-            settings: variant.settings,
-            currentFiles: []
-        });
-
-        setActiveVariant(project.id, newId);
-
-        try {
-            const filesCopy = JSON.parse(JSON.stringify(variant.currentFiles));
-            const newFiles = await aiService.modifyCode(
-                filesCopy, 
-                "Re-imagine this entire interface in the requested style. Change layout, colors, fonts, and vibes completely.", 
-                apiKey,
-                randomStyle // Pass the style directive explicitly
-            );
-            
-            setFiles(project.id, newId, newFiles);
-            updateVariantStatus(project.id, newId, 'idle');
-            saveCheckpoint(project.id, newId, `Random Mix: ${randomStyle}`);
-
-        } catch (e) {
-            console.error(e);
-            updateVariantStatus(project.id, newId, 'error', "// Mix Failed");
-            showError("✗ Variation Failed");
-        }
+        const styleDirective = RANDOM_STYLES[Math.floor(Math.random() * RANDOM_STYLES.length)];
+        startDerivedVariant(project.id, variant.id, { kind: 'restyle', styleDirective });
     };
 
-    const handleFullBuild = async (sourceId: string) => {
+    const handleFullBuild = (sourceId: string) => {
         setMenuOpenId(null);
-        const sourceVar = project.variants[sourceId];
-        const apiKey = settings.apiKeys.gemini;
-        
-        if (!apiKey) {
-             showError("✗ API Key missing");
-             return;
-        }
-
-        const newId = generateId();
-        
-        addVariant(project.id, {
-             id: newId,
-             rootId: sourceVar.rootId || sourceVar.id,
-             name: `${sourceVar.name} (Full Build)`,
-             isMain: false,
-             parentId: sourceVar.id,
-             history: [],
-             historyIndex: -1,
-             status: 'generating',
-             streamedCode: "// Constructing Full Application Architecture...",
-             settings: sourceVar.settings,
-             currentFiles: []
-        });
-
-        setActiveVariant(project.id, newId);
-
-        try {
-            const filesCopy = JSON.parse(JSON.stringify(sourceVar.currentFiles));
-            const newFiles = await aiService.fullBuild(filesCopy, apiKey);
-            
-            setFiles(project.id, newId, newFiles);
-            updateVariantStatus(project.id, newId, 'idle');
-            saveCheckpoint(project.id, newId, 'Full Build Generation');
-            showSuccess("Full Build Complete");
-
-        } catch (e) {
-            console.error(e);
-            updateVariantStatus(project.id, newId, 'error', "// Build Failed");
-            showError("✗ Full Build Failed");
-        }
+        startDerivedVariant(project.id, sourceId, { kind: 'full-build' });
     };
 
     // ... (Existing file handlers remain same, just ensure they are included)

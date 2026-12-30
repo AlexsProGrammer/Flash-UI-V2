@@ -7,10 +7,10 @@ import { create } from 'zustand';
 import { produce } from 'immer';
 import { AppState, Project, Variant, GlobalSettings, ArtifactCardConfig, GenerationSettings, FileAsset, HistoryStep } from './types';
 import { generateId } from './utils';
-import { DEFAULT_MODEL } from './config/models';
+import { AI_MODELS, DEFAULT_MODEL, migrateModelId, migrateModels } from './config/models';
 import { RANDOM_STYLES } from './constants';
 import { convertModelsArrayToObject } from './utils/validateModels';
-import { AI_MODELS } from './config/models';
+import { getGeminiApiKey, storeGeminiKey } from './utils/validateApiKey';
 
 function pickRandomStyles(count: number): string[] {
     const shuffled = [...RANDOM_STYLES].sort(() => Math.random() - 0.5);
@@ -64,35 +64,29 @@ interface ProjectStore extends AppState {
     setEditorMode: (mode: 'preview' | 'code') => void;
 }
 
-// Safely retrieve env var
-const getEnvApiKey = () => {
+// Saved lists may still name retired models. Replace them and save the result.
+function loadModels(): Record<string, string> {
     try {
-        // @ts-ignore
-        return process.env.GEMINI_API_KEY || '';
-    } catch {
-        return '';
+        const saved = localStorage.getItem('flashui_models');
+        if (saved) {
+            const models = migrateModels(JSON.parse(saved));
+            localStorage.setItem('flashui_models', JSON.stringify(models));
+            if (Object.keys(models).length > 0) return models;
+        }
+    } catch (e) {
+        console.error('Failed to load models from localStorage', e);
     }
-};
+    return convertModelsArrayToObject(AI_MODELS);
+}
 
 const INITIAL_SETTINGS: GlobalSettings = {
     defaultProvider: 'gemini',
     apiKeys: {
-        gemini: getEnvApiKey() || localStorage.getItem('flashui_gemini_key') || '',
+        gemini: getGeminiApiKey(),
         openrouter: localStorage.getItem('flashui_openrouter_key') || ''
     },
     theme: 'dark',
-    models: (() => {
-        try {
-            const saved = localStorage.getItem('flashui_models');
-            if (saved) {
-                return JSON.parse(saved);
-            }
-        } catch (e) {
-            console.error('Failed to load models from localStorage', e);
-        }
-        // Return default models if not saved
-        return convertModelsArrayToObject(AI_MODELS);
-    })()
+    models: loadModels()
 };
 
 const DEFAULT_GEN_SETTINGS: GenerationSettings = {
@@ -133,7 +127,11 @@ export const useProjectStore = create<ProjectStore>((set, get) => ({
             variants: {},
             prompt: '',
             cardConfigs: createRandomCards(), 
-            globalSettings: { ...DEFAULT_GEN_SETTINGS }
+            globalSettings: {
+                ...DEFAULT_GEN_SETTINGS,
+                // The default model may have been removed in Settings
+                model: get().settings.models[DEFAULT_MODEL] ? DEFAULT_MODEL : Object.keys(get().settings.models)[0]
+            }
         };
 
         set(produce((state: AppState) => {
@@ -422,12 +420,12 @@ export const useProjectStore = create<ProjectStore>((set, get) => ({
     },
 
     setApiKey: (provider, key) => {
-        set(produce((state: AppState) => {
-            state.settings.apiKeys[provider] = key;
-        }));
-        // Persist
-        if (provider === 'gemini') localStorage.setItem('flashui_gemini_key', key);
+        // Persist first, so the UI reads the new source when it re-renders
+        if (provider === 'gemini') storeGeminiKey(key);
         if (provider === 'openrouter') localStorage.setItem('flashui_openrouter_key', key);
+        set(produce((state: AppState) => {
+            state.settings.apiKeys[provider] = provider === 'gemini' ? getGeminiApiKey() : key;
+        }));
     },
 
     updateModels: (models) => {
@@ -448,6 +446,13 @@ export const useProjectStore = create<ProjectStore>((set, get) => ({
         set(produce((state: AppState) => {
             // Ensure ID is unique or overwrite? Let's overwrite if exists, or just add.
             // If we import a project with same ID, it might be an update.
+            const migrate = (settings?: GenerationSettings) => {
+                if (settings?.model) settings.model = migrateModelId(settings.model);
+            };
+            migrate(project.globalSettings);
+            Object.values(project.variants).forEach(v => migrate(v.settings));
+            project.cardConfigs?.forEach(c => migrate(c.settings as GenerationSettings | undefined));
+
             state.projects[project.id] = project;
             state.activeProjectId = project.id;
             state.viewMode = 'dashboard';

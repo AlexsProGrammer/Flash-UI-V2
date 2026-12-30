@@ -5,7 +5,7 @@
 
 import React, { useEffect, useState } from 'react';
 import { AlertCircle, Settings, Key } from 'lucide-react';
-import { validateGeminiApiKey } from '../utils/validateApiKey';
+import { getGeminiApiKey } from '../utils/validateApiKey';
 import { useProjectStore } from '../store';
 
 export const ApiKeyWarning = () => {
@@ -13,8 +13,7 @@ export const ApiKeyWarning = () => {
     const { toggleSettingsModal } = useProjectStore();
 
     useEffect(() => {
-        const validation = validateGeminiApiKey();
-        if (!validation.isValid) {
+        if (!getGeminiApiKey()) {
             setShowWarning(true);
         }
     }, []);
@@ -43,7 +42,7 @@ export const ApiKeyWarning = () => {
                         </p>
                         <ol className="text-xs text-white/70 space-y-1 ml-6 list-decimal">
                             <li>Get your free Gemini API key from <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener noreferrer" className="text-indigo-400 hover:text-indigo-300">Google AI Studio</a></li>
-                            <li>Copy your API key (starts with "AIza")</li>
+                            <li>Copy your API key</li>
                             <li>Go to Settings and paste it in the Gemini API Key field</li>
                             <li>Your key is stored locally in your browser only</li>
                         </ol>

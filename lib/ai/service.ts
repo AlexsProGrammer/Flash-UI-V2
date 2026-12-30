@@ -5,12 +5,67 @@
 
 import { GoogleGenAI } from "@google/genai";
 import { FileAsset, GenerationSettings } from '../../types';
-import { DEFAULT_MODEL } from '../../config/models';
+import { DEFAULT_MODEL, TITLE_MODEL, migrateModelId } from '../../config/models';
+import { toInlineData } from './images';
+
+export interface AvailableModel {
+  id: string;
+  name: string;
+}
+
+export type KeyTestResult =
+  | { status: 'valid'; models: AvailableModel[] }
+  | { status: 'rejected' | 'offline'; message: string };
 
 export class AiService {
   private getClient(apiKey: string) {
     // SDK 3.x defaults to v1. Stay on v1beta, which preview models need.
     return new GoogleGenAI({ apiKey, apiVersion: 'v1beta' });
+  }
+
+  private resolveModel(settings: GenerationSettings): string {
+    return migrateModelId(settings.model || DEFAULT_MODEL);
+  }
+
+  private requireKey(apiKey: string) {
+    if (!apiKey?.trim()) {
+      throw new Error("Gemini API Key is missing. Please add your API key in Global Settings.");
+    }
+  }
+
+  /** Checks a key by listing the models it can use. */
+  async testKey(apiKey: string): Promise<KeyTestResult> {
+    const models: AvailableModel[] = [];
+    let pageToken = '';
+    try {
+      do {
+        const url = new URL('https://generativelanguage.googleapis.com/v1beta/models');
+        url.searchParams.set('pageSize', '1000');
+        if (pageToken) url.searchParams.set('pageToken', pageToken);
+
+        const response = await fetch(url, {
+          headers: { 'x-goog-api-key': apiKey.trim() },
+          signal: AbortSignal.timeout(10000)
+        });
+        if ([400, 401, 403].includes(response.status)) {
+          return { status: 'rejected', message: `Google rejected this key (HTTP ${response.status}).` };
+        }
+        if (!response.ok) {
+          return { status: 'offline', message: `Google could not check the key (HTTP ${response.status}).` };
+        }
+
+        const data = await response.json();
+        for (const model of data.models ?? []) {
+          if (!model.supportedGenerationMethods?.includes('generateContent')) continue;
+          const id = String(model.name).replace(/^models\//, '');
+          if (migrateModelId(id) === id) models.push({ id, name: model.displayName || id });
+        }
+        pageToken = data.nextPageToken ?? '';
+      } while (pageToken);
+    } catch {
+      return { status: 'offline', message: 'No connection to Google.' };
+    }
+    return { status: 'valid', models };
   }
 
   private cleanJson(text: string): string {
@@ -26,14 +81,9 @@ export class AiService {
     return text.substring(start, end + 1);
   }
 
-  async generateProjectTitle(prompt: string, apiKey: string): Promise<string> {
-    if (!apiKey || apiKey.trim().length === 0) {
-      throw new Error("Gemini API Key is missing. Please add your API key in Global Settings to generate titles.");
-    }
-    
-    if (!apiKey.startsWith('AIza')) {
-      throw new Error("Invalid Gemini API Key format. Your API key should start with 'AIza'. Please verify your API key.");
-    }
+  /** Returns null when no title could be made. */
+  async generateProjectTitle(prompt: string, apiKey: string): Promise<string | null> {
+    this.requireKey(apiKey);
     
     const client = this.getClient(apiKey);
     const systemPrompt = `
@@ -44,7 +94,7 @@ export class AiService {
 
     try {
         const response = await client.models.generateContent({
-            model: DEFAULT_MODEL,
+            model: TITLE_MODEL,
             contents: prompt,
             config: {
                 systemInstruction: systemPrompt,
@@ -52,10 +102,10 @@ export class AiService {
             }
         });
 
-        return response.text?.trim() || 'Untitled Project';
+        return response.text?.trim() || null;
     } catch (e) {
         console.error("Failed to generate title:", e);
-        return 'Untitled Project';
+        return null;
     }
   }
 
@@ -66,16 +116,10 @@ export class AiService {
     images?: string[],
     onStream?: (chunk: string) => void
   ): Promise<FileAsset[]> {
-    if (!apiKey || apiKey.trim().length === 0) {
-      throw new Error("Gemini API Key is missing. Please add your API key in Global Settings to generate code.");
-    }
-    
-    if (!apiKey.startsWith('AIza')) {
-      throw new Error("Invalid Gemini API Key format. Your API key should start with 'AIza'. Please verify your API key in Global Settings.");
-    }
+    this.requireKey(apiKey);
 
     const client = this.getClient(apiKey);
-    const modelId = settings.model || DEFAULT_MODEL;
+    const modelId = this.resolveModel(settings);
 
     const systemPrompt = `
 You are Flash UI — a master Frontend Creative Technologist and visual designer.
@@ -121,16 +165,7 @@ Your goal is to generate **stunning, high-fidelity, production-ready** web inter
         { text: prompt }
     ];
 
-    if (images && images.length > 0) {
-        images.forEach(img => {
-            contents.push({
-                inlineData: {
-                    mimeType: "image/png",
-                    data: img.split(',')[1] 
-                }
-            });
-        });
-    }
+    images?.forEach(img => contents.push(toInlineData(img)));
 
     try {
         const response = await client.models.generateContent({
@@ -159,11 +194,11 @@ Your goal is to generate **stunning, high-fidelity, production-ready** web inter
   async modifyCode(
     currentFiles: FileAsset[], 
     instruction: string, 
+    settings: GenerationSettings,
     apiKey: string,
-    styleDirective?: string,
-    images?: string[]
+    { styleDirective, images }: { styleDirective?: string; images?: string[] } = {}
   ): Promise<FileAsset[]> {
-    if (!apiKey) throw new Error("API Key missing");
+    this.requireKey(apiKey);
     
     const client = this.getClient(apiKey);
     const context = currentFiles.map(f => `File: ${f.name}\n\`\`\`${f.language}\n${f.content}\n\`\`\``).join('\n\n');
@@ -197,25 +232,11 @@ Your goal is to generate **stunning, high-fidelity, production-ready** web inter
         { text: `Current Code:\n${context}\n\nInstruction: ${instruction}` }
     ];
 
-    if (images && images.length > 0) {
-        images.forEach(img => {
-            contents.push({
-                inlineData: {
-                    mimeType: "image/png",
-                    data: img.split(',')[1] 
-                }
-            });
-        });
-    } else if (typeof images === 'string') {
-        // Backward compatibility if passed as single string (though type says string[])
-        // But I changed the signature to string[] | undefined. 
-        // Let's assume caller fixes it or we handle it if I missed something.
-        // Actually I'm replacing the method so I define the signature.
-    }
+    images?.forEach(img => contents.push(toInlineData(img)));
 
     try {
         const response = await client.models.generateContent({
-            model: DEFAULT_MODEL,
+            model: this.resolveModel(settings),
             contents: contents,
             config: {
                 systemInstruction: systemPrompt,
@@ -238,10 +259,11 @@ Your goal is to generate **stunning, high-fidelity, production-ready** web inter
 
   async fullBuild(
     currentFiles: FileAsset[],
+    settings: GenerationSettings,
     apiKey: string
   ): Promise<FileAsset[]> {
       const instruction = "Refactor this code into a fully featured, production-ready application. Expand functionality, add responsive design, improve styling, and ensure accessibility. Add navigation, footer, and proper layout structure. Ensure the design is visually stunning.";
-      return this.modifyCode(currentFiles, instruction, apiKey);
+      return this.modifyCode(currentFiles, instruction, settings, apiKey);
   }
 }
 

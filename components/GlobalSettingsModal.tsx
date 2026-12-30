@@ -5,89 +5,129 @@
 
 import React, { useState, useRef } from 'react';
 import { useProjectStore } from '../store';
-import { X, Key, Check, AlertCircle, Zap } from 'lucide-react';
-import { showSuccess } from '../utils/toastNotifications';
-import { validateModelsJson, modelsToJson } from '../utils/validateModels';
+import { X, Key, Check, Zap, Plus } from 'lucide-react';
+import { showError, showSuccess } from '../utils/toastNotifications';
+import { convertModelsArrayToObject, isValidModelId } from '../utils/validateModels';
+import { getEnvGeminiKey, getStoredGeminiKey } from '../utils/validateApiKey';
+import { AI_MODELS, migrateModelId } from '../config/models';
+import { testKey, KeyTestResult } from '../lib/ai/jobs';
 
 export const GlobalSettingsModal = () => {
-    const { settings, setApiKey, updateModels, toggleSettingsModal, isSettingsOpen } = useProjectStore();
-    const [geminiKey, setGeminiKey] = useState(settings.apiKeys.gemini || '');
-    const [keyValidation, setKeyValidation] = useState<string | null>(null);
-    const [modelsJson, setModelsJson] = useState(modelsToJson(settings.models));
-    const [modelsValidation, setModelsValidation] = useState<string[] | null>(null);
+    const isSettingsOpen = useProjectStore(state => state.isSettingsOpen);
+    // Mounted only while open, so the form always starts from the saved values
+    return isSettingsOpen ? <SettingsDialog /> : null;
+};
+
+const SettingsDialog = () => {
+    const { settings, setApiKey, updateModels, toggleSettingsModal } = useProjectStore();
+    const envKey = getEnvGeminiKey();
+    const storedKey = getStoredGeminiKey();
+    const [geminiKey, setGeminiKey] = useState(storedKey);
+    const [keyError, setKeyError] = useState<string | null>(null);
+    const [testResult, setTestResult] = useState<KeyTestResult | 'testing' | null>(null);
+    const [selected, setSelected] = useState<Record<string, string>>(settings.models);
+    const [newModelId, setNewModelId] = useState('');
+    const [modelsError, setModelsError] = useState<string | null>(null);
     const [activeTab, setActiveTab] = useState<'api' | 'models'>('api');
-    const modelsTextAreaRef = useRef<HTMLTextAreaElement>(null);
-    
-    if (!isSettingsOpen) return null;
+    const testRun = useRef(0);
 
-    const validateKey = (key: string) => {
-        if (!key || key.trim().length === 0) {
-            setKeyValidation('API Key is required');
-            return false;
-        }
-        if (!key.startsWith('AIza')) {
-            setKeyValidation('Invalid format. API Key should start with "AIza"');
-            return false;
-        }
-        setKeyValidation(null);
-        return true;
-    };
+    const available = typeof testResult === 'object' && testResult?.status === 'valid'
+        ? convertModelsArrayToObject(testResult.models)
+        : {};
+    const modelList = Object.entries({
+        ...convertModelsArrayToObject(AI_MODELS),
+        ...available,
+        ...settings.models,
+        ...selected
+    });
 
-    const handleInputChange = (value: string) => {
+    const handleKeyChange = (value: string) => {
+        testRun.current++; // A running test belongs to the old key
         setGeminiKey(value);
-        if (value.length > 0) {
-            validateKey(value);
-        }
+        setKeyError(null);
+        setTestResult(null);
     };
 
-    const validateModelsInput = (json: string) => {
-        const result = validateModelsJson(json);
-        if (!result.isValid) {
-            setModelsValidation(result.errors);
-            return false;
+    const handleTestKey = async () => {
+        const key = geminiKey.trim() || envKey;
+        if (!key) {
+            setKeyError('API Key is required');
+            return;
         }
-        setModelsValidation(null);
-        return true;
+        const run = ++testRun.current;
+        setTestResult('testing');
+        const result = await testKey(key);
+        if (run === testRun.current) setTestResult(result);
     };
 
-    const handleModelsChange = (value: string) => {
-        setModelsJson(value);
-        if (value.trim().length > 0) {
-            validateModelsInput(value);
-        }
+    const handleUseEnvKey = () => {
+        setApiKey('gemini', '');
+        handleKeyChange('');
+        showSuccess('Using the key from the environment');
     };
 
-    const testModels = () => {
-        if (validateModelsInput(modelsJson)) {
-            showSuccess("Models JSON is valid and ready to use!");
+    const toggleModel = (id: string, name: string) => {
+        setModelsError(null);
+        setSelected(prev => {
+            const next = { ...prev };
+            if (id in next) delete next[id];
+            else next[id] = name;
+            return next;
+        });
+    };
+
+    const addModel = () => {
+        const id = newModelId.trim();
+        if (!isValidModelId(id)) {
+            setModelsError('Use lowercase letters, numbers, hyphens, underscores and dots.');
+            return;
         }
+        if (migrateModelId(id) !== id) {
+            setModelsError(`${id} is retired. Use ${migrateModelId(id)} instead.`);
+            return;
+        }
+        setSelected(prev => ({ ...prev, [id]: available[id] ?? id }));
+        setNewModelId('');
+        setModelsError(null);
     };
 
     const handleSave = () => {
-        // Validate API key
-        if (!validateKey(geminiKey)) {
+        if (!geminiKey.trim() && !envKey) {
+            setKeyError('API Key is required');
             setActiveTab('api');
             return;
         }
-
-        // Validate models JSON
-        if (!validateModelsInput(modelsJson)) {
+        const models = Object.fromEntries(modelList.filter(([id]) => id in selected));
+        if (Object.keys(models).length === 0) {
+            showError('✕ Select at least one model');
             setActiveTab('models');
             return;
         }
 
-        // Save API key
         setApiKey('gemini', geminiKey);
-
-        // Save models
-        const result = validateModelsJson(modelsJson);
-        if (result.models) {
-            updateModels(result.models);
-        }
-
+        updateModels(models);
         showSuccess("Settings saved successfully!");
         toggleSettingsModal(false);
     };
+
+    const testButton = (
+        <button
+            type="button"
+            onClick={handleTestKey}
+            disabled={testResult === 'testing'}
+            className="text-xs bg-indigo-600 hover:bg-indigo-700 text-white px-3 py-1.5 rounded transition-colors disabled:opacity-50"
+        >
+            {testResult === 'testing' ? 'Testing…' : 'Test key'}
+        </button>
+    );
+
+    const testMessage = typeof testResult === 'object' && testResult && (
+        <p role="status" className={`text-xs ${testResult.status === 'valid' ? 'text-green-400' : testResult.status === 'rejected' ? 'text-red-400' : 'text-amber-300'}`}>
+            {testResult.status === 'valid'
+                ? `✓ Key is valid. ${testResult.models.length} models available.`
+                : `${testResult.message} You can still save.`}
+        </p>
+    );
 
     return (
         <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/80 backdrop-blur-sm p-4 animate-in fade-in duration-200">
@@ -135,25 +175,28 @@ export const GlobalSettingsModal = () => {
                                 <input 
                                     type="password" 
                                     value={geminiKey}
-                                    onChange={(e) => handleInputChange(e.target.value)}
+                                    onChange={(e) => handleKeyChange(e.target.value)}
                                     className={`w-full bg-black/20 border rounded px-3 py-2 text-sm text-white outline-none focus:border-indigo-500/50 transition-colors ${
-                                        keyValidation 
-                                            ? 'border-red-500/50 focus:border-red-500/50' 
-                                            : 'border-white/10'
+                                        keyError ? 'border-red-500/50 focus:border-red-500/50' : 'border-white/10'
                                     }`}
-                                    placeholder="AIza..."
+                                    placeholder={envKey ? 'Leave empty to use the environment key' : 'Paste your API key'}
                                 />
-                                {keyValidation ? (
-                                    <p className="text-[10px] text-red-400 mt-2 flex items-center gap-1">
-                                        <span>⚠️</span> {keyValidation}
-                                    </p>
-                                ) : geminiKey ? (
-                                    <p className="text-[10px] text-green-400 mt-2 flex items-center gap-1">
-                                        <span>✓</span> API Key format looks valid
-                                    </p>
+                                {keyError ? (
+                                    <p className="text-[10px] text-red-400 mt-2">⚠️ {keyError}</p>
                                 ) : (
-                                    <p className="text-[10px] text-white/30 mt-2">Required for Gemini models. Stored locally in your browser.</p>
+                                    <p className="text-[10px] text-white/40 mt-2">
+                                        Active: {storedKey ? 'the key saved in Settings' : envKey ? 'the key from the environment' : 'no key yet'}. Keys saved here stay in your browser.
+                                    </p>
                                 )}
+                                <div className="flex flex-wrap items-center gap-3 mt-3">
+                                    {testButton}
+                                    {envKey && storedKey && (
+                                        <button type="button" onClick={handleUseEnvKey} className="text-xs text-white/60 hover:text-white underline">
+                                            Use env key
+                                        </button>
+                                    )}
+                                    {testMessage}
+                                </div>
                             </div>
 
                             <div className="bg-indigo-500/10 border border-indigo-500/20 rounded-lg p-4 space-y-3">
@@ -161,7 +204,7 @@ export const GlobalSettingsModal = () => {
                                 <ol className="text-xs text-indigo-200/80 space-y-2 list-decimal list-inside">
                                     <li>Visit <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener noreferrer" className="text-indigo-300 hover:text-indigo-100 underline">Google AI Studio</a></li>
                                     <li>Click "Create API Key" and select "Gemini API"</li>
-                                    <li>Copy the generated key (starts with "AIza")</li>
+                                    <li>Copy the generated key</li>
                                     <li>Paste it above and save</li>
                                 </ol>
                             </div>
@@ -176,62 +219,39 @@ export const GlobalSettingsModal = () => {
 
                     {activeTab === 'models' && (
                         <>
+                            <div className="flex flex-wrap items-center justify-between gap-3">
+                                <p className="text-xs text-white/60">Checked models appear in the model menu. Test the key to load all models.</p>
+                                {testButton}
+                            </div>
+                            {testMessage}
+
+                            <div className="max-h-64 overflow-y-auto border border-white/10 rounded bg-black/20 divide-y divide-white/5">
+                                {modelList.map(([id, name]) => (
+                                    <label key={id} className="flex items-center gap-3 px-3 py-2 cursor-pointer hover:bg-white/5">
+                                        <input type="checkbox" checked={id in selected} onChange={() => toggleModel(id, name)} />
+                                        <span className="text-sm text-white truncate">{name}</span>
+                                        <span className="text-[10px] font-mono text-white/40 ml-auto truncate">{id}</span>
+                                    </label>
+                                ))}
+                            </div>
+
                             <div>
-                                <label className="text-[10px] uppercase text-white/40 font-bold tracking-wider mb-2 flex items-center justify-between">
-                                    <span>AI Models Configuration (JSON)</span>
-                                    <button
-                                        type="button"
-                                        onClick={testModels}
-                                        className="text-[10px] bg-indigo-600 hover:bg-indigo-700 text-white px-3 py-1 rounded transition-colors"
-                                    >
-                                        Test Configuration
+                                <label htmlFor="new-model-id" className="text-[10px] uppercase text-white/40 font-bold tracking-wider mb-2 block">Add a model ID by hand</label>
+                                <div className="flex gap-2">
+                                    <input
+                                        id="new-model-id"
+                                        type="text"
+                                        value={newModelId}
+                                        onChange={(e) => { setNewModelId(e.target.value); setModelsError(null); }}
+                                        onKeyDown={(e) => e.key === 'Enter' && addModel()}
+                                        className="flex-1 bg-black/20 border border-white/10 rounded px-3 py-2 text-xs font-mono text-white outline-none focus:border-indigo-500/50"
+                                        placeholder={AI_MODELS[0].id}
+                                    />
+                                    <button type="button" onClick={addModel} className="text-xs bg-white/10 hover:bg-white/20 text-white px-3 rounded flex items-center gap-1">
+                                        <Plus size={12} /> Add
                                     </button>
-                                </label>
-                                <textarea
-                                    ref={modelsTextAreaRef}
-                                    value={modelsJson}
-                                    onChange={(e) => handleModelsChange(e.target.value)}
-                                    className={`w-full bg-black/20 border rounded px-3 py-2 text-xs font-mono text-white outline-none focus:border-indigo-500/50 transition-colors resize-none ${
-                                        modelsValidation 
-                                            ? 'border-red-500/50 focus:border-red-500/50' 
-                                            : 'border-white/10'
-                                    }`}
-                                    rows={12}
-                                    placeholder={'{\n  "model-id": "Display Name",\n  "gemini-2.5-pro": "Gemini 2.5 Pro"\n}'}
-                                />
-                                {modelsValidation ? (
-                                    <div className="mt-2 bg-red-500/10 border border-red-500/30 rounded-lg p-3">
-                                        <p className="text-[10px] text-red-300 font-semibold flex items-center gap-2 mb-2">
-                                            <AlertCircle size={14} /> Validation Errors:
-                                        </p>
-                                        <ul className="text-[10px] text-red-200 space-y-1 list-disc list-inside">
-                                            {modelsValidation.map((error, i) => (
-                                                <li key={i}>{error}</li>
-                                            ))}
-                                        </ul>
-                                    </div>
-                                ) : modelsJson ? (
-                                    <p className="text-[10px] text-green-400 mt-2 flex items-center gap-1">
-                                        <span>✓</span> Models JSON is valid
-                                    </p>
-                                ) : null}
-                            </div>
-
-                            <div className="bg-blue-500/5 border border-blue-500/20 rounded-lg p-4 space-y-3">
-                                <p className="text-xs font-semibold text-blue-300 uppercase tracking-wider">Format Instructions:</p>
-                                <div className="text-xs text-blue-200/80 space-y-2">
-                                    <p>• Use <code className="bg-black/30 px-2 py-1 rounded">model-id</code> as the key (e.g., <code className="bg-black/30 px-2 py-1 rounded">gemini-2.5-pro</code>)</p>
-                                    <p>• Use display name as the value (e.g., <code className="bg-black/30 px-2 py-1 rounded">Gemini 2.5 Pro</code>)</p>
-                                    <p>• Each model ID must be lowercase with hyphens or underscores</p>
-                                    <p>• Display names can be any text up to 100 characters</p>
-                                    <p>• All values must be valid JSON format</p>
                                 </div>
-                            </div>
-
-                            <div className="bg-amber-500/5 border border-amber-500/20 rounded-lg p-3">
-                                <p className="text-xs text-amber-200/80">
-                                    ⚠️ <strong>Note:</strong> Changes to models will be available when you generate new designs. Test your configuration before saving to ensure all models are valid.
-                                </p>
+                                {modelsError && <p className="text-[10px] text-red-400 mt-2">⚠️ {modelsError}</p>}
                             </div>
                         </>
                     )}
@@ -246,8 +266,7 @@ export const GlobalSettingsModal = () => {
                     </button>
                     <button 
                         onClick={handleSave}
-                        className="bg-white text-black px-6 py-2 rounded-lg text-sm font-medium hover:bg-gray-200 flex items-center gap-2 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
-                        disabled={keyValidation !== null || modelsValidation !== null}
+                        className="bg-white text-black px-6 py-2 rounded-lg text-sm font-medium hover:bg-gray-200 flex items-center gap-2 transition-colors"
                     >
                         <Check size={14} /> Save Settings
                     </button>

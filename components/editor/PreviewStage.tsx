@@ -12,14 +12,14 @@ import {
 import { cn } from '../../utils';
 import { buildPreview } from '../../lib/preview/buildPreview';
 import { usePreviewMessages } from '../../lib/preview/bridge';
-import { showError, showInfo } from '../../utils/toastNotifications';
+import { showInfo } from '../../utils/toastNotifications';
 import { Annotator, AnnotatorRef, AnnotationTool } from './Annotator';
-import { aiService } from '../../lib/ai/service';
+import { requireApiKey, startRevision } from '../../lib/ai/jobs';
 
 type DeviceMode = 'desktop' | 'tablet' | 'mobile';
 
 export const PreviewStage = () => {
-    const { projects, activeProjectId, updateVariantStatus, setFiles, saveCheckpoint, settings } = useProjectStore();
+    const { projects, activeProjectId } = useProjectStore();
     const [device, setDevice] = useState<DeviceMode>('desktop');
     const [rotated, setRotated] = useState(false);
     const [darkMode, setDarkMode] = useState(false);
@@ -185,42 +185,18 @@ export const PreviewStage = () => {
         const prompt = chatInput.trim();
         if (!prompt) return;
 
-        const apiKey = settings.apiKeys.gemini;
-        if (!apiKey) {
-            showError("✗ API Key missing");
-            return;
-        }
+        if (!requireApiKey()) return;
 
-        let imageData = null;
-        if (annotatorRef.current) {
-            imageData = await annotatorRef.current.capture();
-        }
+        const imageData = await annotatorRef.current?.capture();
 
-        updateVariantStatus(project.id, variant.id, 'generating', '// Analyzing visual feedback...');
         setIsAnnotating(false);
         setChatInput("");
-        if (annotatorRef.current) annotatorRef.current.clear();
+        annotatorRef.current?.clear();
 
-        try {
-             // Clone files for modification
-             const filesCopy = JSON.parse(JSON.stringify(variant.currentFiles));
-             
-             const newFiles = await aiService.modifyCode(
-                 filesCopy, 
-                 prompt, 
-                 apiKey, 
-                 undefined, 
-                 imageData || undefined
-             );
-
-             setFiles(project.id, variant.id, newFiles);
-             updateVariantStatus(project.id, variant.id, 'idle');
-             saveCheckpoint(project.id, variant.id, `Feedback: ${prompt}`);
-        } catch (e) {
-            console.error(e);
-            updateVariantStatus(project.id, variant.id, 'error', '// Feedback Iteration Failed');
-            showError("✗ Failed to apply feedback");
-        }
+        await startRevision(project.id, variant.id, {
+            instruction: prompt,
+            images: imageData ? [imageData] : undefined
+        });
     };
 
     return (

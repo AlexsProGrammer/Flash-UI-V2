@@ -3,6 +3,26 @@
 
 All notable changes to the FlashUI project will be documented in this file.
 
+## [0.0.7] - 2026-12-30
+### Added
+- A **Test key** button in Settings that reports whether the key is valid, rejected or Google is unreachable.
+- A model checklist in Settings, filled from your key, with a field for adding a model ID by hand. It replaces the JSON editor.
+- A "Use env key" button, and a note showing which key is active.
+
+### Changed
+- Models are now Gemini 3.8 Flash (default) and Gemini 3.5 Flash-Lite, which also writes project titles. Retired 2.5 models in saved settings and imported projects are replaced automatically.
+- A key saved in Settings now wins over `GEMINI_API_KEY`.
+- Uploaded images are scaled down to 1,600 px and sent as JPEG, or PNG if they have transparency. Up to 5 can be attached.
+- "Create New Design" now describes the project with your prompt instead of its title, and includes your brand colors.
+- All AI work now runs through `lib/ai/jobs.ts`.
+
+### Fixed
+- Keys that don't start with `AIza` are accepted.
+- Forks, Radical Variation, Full Build and feedback use the variant's model instead of the default one.
+- Images are no longer all labelled as PNG.
+- A fork without instructions no longer needs an API key.
+- A failed title request no longer renames the project to "Untitled Project".
+
 ## [0.0.6] - 2026-12-30
 ### Security
 - Generated pages now run in a fully isolated sandbox. They can no longer read your Gemini API key or reach the rest of the app.
