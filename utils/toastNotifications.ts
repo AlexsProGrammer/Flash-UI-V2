@@ -40,8 +40,9 @@ export const showError = (message: string, description?: string) => {
 /**
  * Show info notification with blue styling
  */
-export const showInfo = (message: string, description?: string) => {
+export const showInfo = (message: string, description?: string, id?: string) => {
     return toast.info(message, {
+        ...(id && { id }), // Toasts with the same id replace each other
         description,
         style: {
             background: '#3b82f6',

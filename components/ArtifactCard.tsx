@@ -5,7 +5,7 @@
 
 import React, { useEffect, useRef, useMemo } from 'react';
 import { Variant } from '../types';
-import { constructSrcDoc } from '../utils';
+import { buildPreview } from '../lib/preview/buildPreview';
 
 interface ArtifactCardProps {
     variant: Variant;
@@ -27,11 +27,7 @@ const ArtifactCard = React.memo(({
 
     const isGenerating = variant.status === 'generating' || variant.status === 'streaming';
 
-    // Construct srcDoc for preview using robust utility
-    const srcDoc = useMemo(() => {
-        if (!variant.currentFiles || variant.currentFiles.length === 0) return '';
-        return constructSrcDoc(variant.currentFiles);
-    }, [variant.currentFiles]);
+    const srcDoc = useMemo(() => buildPreview(variant.currentFiles ?? []), [variant.currentFiles]);
 
     return (
         <div 
@@ -81,7 +77,7 @@ const ArtifactCard = React.memo(({
                 <iframe 
                     srcDoc={srcDoc} 
                     title={variant.id} 
-                    sandbox="allow-scripts allow-forms allow-modals allow-popups allow-same-origin"
+                    sandbox="allow-scripts allow-forms"
                     className="w-[200%] h-[200%] border-none scale-50 origin-top-left pointer-events-none"
                     scrolling="no"
                 />

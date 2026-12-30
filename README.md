@@ -25,9 +25,10 @@ This project is an enhanced evolution of the original **Flash UI** by **[@ammaar
 
 - **Multi-Variant Generation** — Generate 3-5 design variants simultaneously, each with a distinct creative direction
 - **50+ Style Metaphors** — Rich physical/material metaphor styles like "Grainy Risograph Layering", "Molten Chrome Reflection", "Bioluminescent Deep Ocean", and more
+- **Sandboxed Previews** — Generated pages run isolated from the app and cannot read your API key
 - **Live Code Editor** — Built-in Monaco editor for real-time HTML/CSS/JS editing
 - **AI-Powered Modifications** — Iterate on designs with natural language instructions
-- **Visual Annotations** — Draw directly on previews to guide AI modifications
+- **Visual Annotations** — Mark up previews while you describe a change (only the text is sent to the AI for now)
 - **Project Management** — Multiple projects with tabbed navigation
 - **Version History** — Undo/redo with named checkpoints per variant
 - **Export Options** — Download as ZIP, export project as JSON, or copy code
@@ -116,7 +117,6 @@ Notes:
 | [Lucide React](https://lucide.dev) | Icons |
 | [Sonner](https://sonner.emilkowal.dev) | Toast Notifications |
 | [JSZip](https://stuk.github.io/jszip/) | ZIP Export |
-| [html2canvas](https://html2canvas.hertzen.com/) | Thumbnails |
 
 ---
 

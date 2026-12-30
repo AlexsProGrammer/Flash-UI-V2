@@ -3,13 +3,15 @@
  * SPDX-License-Identifier: Apache-2.0
 */
 
-import React, { useState, useMemo, useRef, useEffect } from 'react';
+import React, { useState, useMemo, useRef, useEffect, useLayoutEffect } from 'react';
 import { useProjectStore } from '../../store';
 import { 
     Monitor, Smartphone, Tablet, RotateCw, Moon, Sun, Maximize2, X, Zap, RefreshCw,
-    Pencil, MousePointer2, Square, Type, Undo2, Eraser, Send, GripVertical, Plus, ArrowLeft
+    Pencil, MousePointer2, Square, Type, Undo2, Eraser, Send, GripVertical, Plus, AlertTriangle
 } from 'lucide-react';
-import { cn, constructSrcDoc, generateId } from '../../utils';
+import { cn } from '../../utils';
+import { buildPreview } from '../../lib/preview/buildPreview';
+import { usePreviewMessages } from '../../lib/preview/bridge';
 import { showError, showInfo } from '../../utils/toastNotifications';
 import { Annotator, AnnotatorRef, AnnotationTool } from './Annotator';
 import { aiService } from '../../lib/ai/service';
@@ -20,7 +22,8 @@ export const PreviewStage = () => {
     const { projects, activeProjectId, updateVariantStatus, setFiles, saveCheckpoint, settings } = useProjectStore();
     const [device, setDevice] = useState<DeviceMode>('desktop');
     const [rotated, setRotated] = useState(false);
-    const [darkMode, setDarkMode] = useState(true);
+    const [darkMode, setDarkMode] = useState(false);
+    const [scriptError, setScriptError] = useState<string | null>(null);
     const [isFullScreen, setIsFullScreen] = useState(false);
     const [refreshKey, setRefreshKey] = useState(0);
     const [scale, setScale] = useState(1);
@@ -56,27 +59,22 @@ export const PreviewStage = () => {
 
     // Check if variant likely supports dark mode (naive check for simplicity)
     const hasDarkModeSupport = useMemo(() => {
-        const css = variant?.currentFiles.find(f => f.name === 'styles.css')?.content || '';
-        return css.includes('@media (prefers-color-scheme: dark)') || css.includes('.dark');
+        return !!variant?.currentFiles.some(f => f.name.endsWith('.css') &&
+            (f.content.includes('@media (prefers-color-scheme: dark)') || f.content.includes('.dark')));
     }, [variant]);
 
-    const srcDoc = useMemo(() => {
-        if (!variant?.currentFiles) return '';
-        
-        let html = constructSrcDoc(variant.currentFiles);
-        
-        // Inject dark mode class if enabled and supported, or basic override
-        if (darkMode) {
-            // Simple injection to force dark mode if the class exists or body styling
-            if (html.includes('<html')) {
-                html = html.replace('<html', '<html class="dark"');
-            } else if (html.includes('<body')) {
-                html = html.replace('<body', '<body class="dark"');
-            }
-        }
-        
-        return html;
-    }, [variant?.currentFiles, darkMode, refreshKey]);
+    const srcDoc = useMemo(
+        () => buildPreview(variant?.currentFiles ?? [], { dark: darkMode }),
+        [variant?.currentFiles, darkMode]
+    );
+
+    // An error belongs to one load of the page. Clear it before the next one can report.
+    useLayoutEffect(() => setScriptError(null), [srcDoc, refreshKey, isGenerating]);
+
+    usePreviewMessages(iframeRef, (message) => {
+        if (message.type === 'error') setScriptError(message.message);
+        else showInfo('Links don\'t open in the preview', message.href, 'preview-link');
+    });
 
     const getDimensions = () => {
         if (device === 'mobile') return rotated ? { w: 720, h: 375 } : { w: 375, h: 720 };
@@ -176,16 +174,6 @@ export const PreviewStage = () => {
         setRefreshKey(prev => prev + 1);
     };
 
-    const handleBack = () => {
-        if (iframeRef.current && iframeRef.current.contentWindow) {
-            try {
-                iframeRef.current.contentWindow.history.back();
-            } catch (e) {
-                console.warn("Navigation back failed", e);
-            }
-        }
-    };
-
     const toggleAnnotationMode = () => {
         setIsAnnotating(!isAnnotating);
         if (!isAnnotating) setActiveTool('pen');
@@ -258,14 +246,6 @@ export const PreviewStage = () => {
                     <div className="h-4 w-px bg-white/10 mx-1" />
 
                     <button 
-                        onClick={handleBack}
-                        className="p-2 rounded text-white/40 hover:bg-white/5 hover:text-white transition-all"
-                        title="Go Back"
-                    >
-                        <ArrowLeft size={16} />
-                    </button>
-
-                    <button 
                         onClick={handleReload}
                         className="p-2 rounded text-white/40 hover:bg-white/5 hover:text-white transition-all"
                         title="Reload Preview"
@@ -334,7 +314,6 @@ export const PreviewStage = () => {
                             <>
                                 <Annotator 
                                     ref={annotatorRef}
-                                    containerRef={containerRef}
                                     tool={activeTool} 
                                     color={brushColor} 
                                     isActive={isAnnotating} 
@@ -345,7 +324,7 @@ export const PreviewStage = () => {
                                     srcDoc={srcDoc}
                                     title="Preview"
                                     className="w-full h-full border-none bg-white"
-                                    sandbox="allow-scripts allow-forms allow-modals allow-popups allow-same-origin"
+                                    sandbox="allow-scripts allow-forms"
                                 />
                             </>
                         )
@@ -354,6 +333,16 @@ export const PreviewStage = () => {
                     )}
                 </div>
             </div>
+
+            {scriptError && !isGenerating && (
+                <div role="status" title={scriptError} className="absolute bottom-3 left-3 z-40 flex items-center gap-2 max-w-[60%] bg-[#18181b]/95 border border-amber-500/30 rounded-lg px-3 py-1.5 text-xs text-amber-300 shadow-xl">
+                    <AlertTriangle size={14} className="shrink-0" />
+                    <span className="truncate">Script error: {scriptError}</span>
+                    <button onClick={() => setScriptError(null)} aria-label="Dismiss" className="text-white/40 hover:text-white">
+                        <X size={12} />
+                    </button>
+                </div>
+            )}
 
             {/* Floating Annotation Toolbar */}
             {isAnnotating && (

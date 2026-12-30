@@ -4,7 +4,6 @@
 */
 
 import React, { useRef, useState, useEffect, forwardRef, useImperativeHandle } from 'react';
-import html2canvas from 'html2canvas';
 import { Check } from 'lucide-react';
 
 export type AnnotationTool = 'cursor' | 'pen' | 'rect' | 'text';
@@ -13,7 +12,6 @@ interface AnnotatorProps {
     tool: AnnotationTool;
     color: string;
     isActive: boolean;
-    containerRef: React.RefObject<HTMLDivElement>;
 }
 
 export interface AnnotatorRef {
@@ -33,7 +31,7 @@ interface Annotation {
     text?: { x: number, y: number, content: string }; // For text
 }
 
-export const Annotator = forwardRef<AnnotatorRef, AnnotatorProps>(({ tool, color, isActive, containerRef }, ref) => {
+export const Annotator = forwardRef<AnnotatorRef, AnnotatorProps>(({ tool, color, isActive }, ref) => {
     const [annotations, setAnnotations] = useState<Annotation[]>([]);
     const [currentPath, setCurrentPath] = useState<Point[]>([]);
     const [currentRect, setCurrentRect] = useState<{start: Point, current: Point} | null>(null);
@@ -43,22 +41,8 @@ export const Annotator = forwardRef<AnnotatorRef, AnnotatorProps>(({ tool, color
     const [textInput, setTextInput] = useState<{x: number, y: number, content: string} | null>(null);
 
     useImperativeHandle(ref, () => ({
-        capture: async () => {
-            if (!containerRef.current) return null;
-            try {
-                // We capture the container which holds both iframe and annotator
-                const canvas = await html2canvas(containerRef.current, {
-                    useCORS: true,
-                    allowTaint: true,
-                    backgroundColor: null,
-                    ignoreElements: (el) => el.classList.contains('annotator-ignore')
-                });
-                return canvas.toDataURL('image/png');
-            } catch (e) {
-                console.error("Screenshot failed", e);
-                return null;
-            }
-        },
+        // The sandboxed preview can't be screenshotted, so only the text feedback is sent
+        capture: async () => null,
         undo: () => {
             setAnnotations(prev => prev.slice(0, -1));
         },

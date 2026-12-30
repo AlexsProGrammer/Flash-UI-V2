@@ -1,7 +1,7 @@
 {
   "name": "flash-ui-v2",
   "private": true,
-  "version": "0.0.5",
+  "version": "0.0.6",
   "type": "module",
   "scripts": {
     "dev": "vite",
@@ -14,7 +14,6 @@
     "@monaco-editor/react": "4.7.0",
     "clsx": "2.1.1",
     "file-saver": "^2.0.5",
-    "html2canvas": "1.4.1",
     "immer": "10.1.1",
     "jszip": "^3.10.2",
     "lucide-react": "0.577.0",

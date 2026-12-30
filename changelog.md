@@ -3,6 +3,28 @@
 
 All notable changes to the FlashUI project will be documented in this file.
 
+## [0.0.6] - 2026-12-30
+### Security
+- Generated pages now run in a fully isolated sandbox. They can no longer read your Gemini API key or reach the rest of the app.
+
+### Added
+- A "Script error" note in the editor when the previewed page throws an error.
+
+### Changed
+- Previews in the editor start in light mode, so they match the dashboard.
+- Pages in a preview can no longer open dialogs (`alert`, `confirm`) or pop-ups. Clicking a link to another page shows a message instead.
+- Annotate & Edit sends your text only. Drawings are not sent to the AI for now.
+
+### Fixed
+- `$` sequences in generated code no longer corrupt the preview.
+- Stylesheets and scripts are loaded under the names the page links, not only `styles.css` and `script.js`.
+- Dark mode no longer removes the page's own classes.
+- Links no longer load Flash UI inside its own preview.
+- Sending feedback from the editor no longer hangs.
+
+### Removed
+- The preview's "Go Back" button and the `html2canvas` dependency.
+
 ## [0.0.5] - 2026-12-30
 ### Security
 - The dev server and the Docker Compose port now listen on `127.0.0.1` only, so other devices on the network can no longer reach them.
