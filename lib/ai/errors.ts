@@ -6,6 +6,7 @@
 */
 
 import { ApiError } from '@google/genai';
+import type { FileAsset } from '../../types';
 
 export type AiErrorKind =
     | 'key' | 'rate' | 'busy' | 'model' | 'cut-off' | 'blocked' | 'invalid' | 'network'
@@ -26,6 +27,9 @@ const MESSAGES: Record<AiErrorKind, string> = {
 };
 
 export class AiError extends Error {
+    /** The files that were complete before the reply broke off */
+    files?: FileAsset[];
+
     constructor(
         readonly kind: AiErrorKind,
         message: string = MESSAGES[kind],

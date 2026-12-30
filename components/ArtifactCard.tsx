@@ -3,10 +3,11 @@
  * SPDX-License-Identifier: Apache-2.0
 */
 
-import React, { useEffect, useRef, useMemo } from 'react';
+import React, { useMemo } from 'react';
 import { Variant } from '../types';
 import { buildPreview } from '../lib/preview/buildPreview';
-import { cancelVariant } from '../lib/ai/jobs';
+import { useProjectStore } from '../store';
+import { GenerationProgress } from './GenerationProgress';
 import { VariantError } from './VariantError';
 
 interface ArtifactCardProps {
@@ -20,23 +21,19 @@ const ArtifactCard = React.memo(({
     variant, 
     onClick 
 }: ArtifactCardProps) => {
-    const codeRef = useRef<HTMLPreElement>(null);
-
-    // Auto-scroll logic for the code preview
-    useEffect(() => {
-        if (codeRef.current) {
-            codeRef.current.scrollTop = codeRef.current.scrollHeight;
-        }
-    }, [variant.streamedCode]);
+    const preview = useProjectStore(state => state.streams[variant.id]?.preview);
 
     const isGenerating = variant.status === 'generating' || variant.status === 'streaming';
 
-    const failedEmpty = !!variant.error && variant.currentFiles.length === 0;
+    // A cut-off reply can leave files but no page
+    const failedEmpty = !!variant.error && !variant.currentFiles.some(f => f.name === 'index.html');
 
     const spec = variant.styleSpec;
     const styleLabel = variant.styleDirective || spec?.name;
 
-    const srcDoc = useMemo(() => buildPreview(variant.currentFiles ?? []), [variant.currentFiles]);
+    // While a request runs, the page it has written so far is shown
+    const files = (isGenerating && preview) || variant.currentFiles;
+    const srcDoc = useMemo(() => buildPreview(files ?? []), [files]);
 
     return (
         <div 
@@ -69,19 +66,8 @@ const ArtifactCard = React.memo(({
 
             {/* Content */}
             <div className="flex-1 relative bg-white w-full h-full">
-                {/* Streaming Overlay */}
                 {isGenerating && (
-                    <div className="absolute inset-0 z-20 bg-[#09090b]/95 overflow-hidden flex flex-col p-4">
-                         <div className="text-indigo-400 text-xs font-mono mb-2 flex items-center gap-2">
-                             <div className="w-2 h-2 rounded-full bg-indigo-500 animate-ping" />
-                             Constructing Neural UI...
-                             <button
-                                 onClick={(e) => { e.stopPropagation(); cancelVariant(projectId, variant.id); }}
-                                 className="ml-auto font-sans text-white/60 hover:text-white border border-white/10 hover:border-white/30 rounded px-2 py-0.5"
-                             >
-                                 Cancel
-                             </button>
-                         </div>
+                    <GenerationProgress projectId={projectId} variantId={variant.id} compact>
                         {spec && (
                             <div className="mb-3 space-y-2">
                                 <p className="text-xs text-white/70 leading-relaxed">{spec.concept}</p>
@@ -92,10 +78,7 @@ const ArtifactCard = React.memo(({
                                 </div>
                             </div>
                         )}
-                        <pre ref={codeRef} className="text-[10px] font-mono text-green-400/80 overflow-hidden whitespace-pre-wrap break-all opacity-80 mask-image-b">
-                            {variant.streamedCode || "Initializing..."}
-                        </pre>
-                    </div>
+                    </GenerationProgress>
                 )}
 
                 {failedEmpty ? (
@@ -118,7 +101,11 @@ const ArtifactCard = React.memo(({
                             </span>
                         </div>
 
-                        {variant.error && <VariantError projectId={projectId} variant={variant} banner />}
+                        {variant.error && (
+                            <div className="absolute inset-x-2 bottom-2">
+                                <VariantError projectId={projectId} variant={variant} banner />
+                            </div>
+                        )}
                     </>
                 )}
             </div>

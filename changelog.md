@@ -3,6 +3,19 @@
 
 All notable changes to the FlashUI project will be documented in this file.
 
+## [0.0.12] - 2026-12-30
+### Added
+- The reply is streamed, so you see the code while it is written. The page appears as soon as its HTML and styles are complete.
+- **Continue** for a reply that broke off: the finished files are kept, and only the rest is asked for. It still works after a reload.
+
+### Changed
+- The AI returns plain files instead of files packed into JSON. Replies in the old format are still read.
+- Edits return only the files they change. The others stay as they are.
+- Progress shows the current step (planning, the file being written, finishing) and the elapsed time, in place of "Constructing Neural UI..." and other made-up messages.
+
+### Fixed
+- The error message on a dashboard card with a working design was hidden below its preview.
+
 ## [0.0.11] - 2026-12-30
 ### Added
 - An art director step: before any code is written, one request plans all variants together, so they differ in layout, type, colour and mood. A plan with repeated layouts or headline fonts is asked for once more.

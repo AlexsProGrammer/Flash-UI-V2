@@ -6,7 +6,7 @@
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 import { produce } from 'immer';
-import { AppState, Project, Variant, GlobalSettings, ArtifactCardConfig, GenerationSettings, FileAsset, HistoryStep, StyleSpec } from './types';
+import { AppState, Project, Variant, GlobalSettings, ArtifactCardConfig, GenerationSettings, FileAsset, HistoryStep, StyleSpec, StreamState } from './types';
 import { generateId } from './utils';
 import { AI_MODELS, DEFAULT_MODEL, migrateModels } from './config/models';
 import {
@@ -27,6 +27,10 @@ function insertInOrder(variants: Record<string, Variant>, order: string[], varia
 }
 
 interface ProjectStore extends AppState {
+    /** Running requests by variant ID. Kept apart from the projects, which are saved. */
+    streams: Record<string, StreamState>;
+    setStream: (variantId: string, stream: StreamState | undefined) => void;
+
     // Actions
     createProject: (title?: string) => string;
     closeProject: (id: string) => Restore | undefined;
@@ -39,7 +43,7 @@ interface ProjectStore extends AppState {
     deleteVariant: (projectId: string, variantId: string) => Restore | undefined;
     renameVariant: (projectId: string, variantId: string, newName: string) => void;
     setActiveVariant: (projectId: string, variantId: string) => void;
-    updateVariantStatus: (projectId: string, variantId: string, status: Variant['status'], streamedCode?: string) => void;
+    updateVariantStatus: (projectId: string, variantId: string, status: Variant['status']) => void;
     setVariantError: (projectId: string, variantId: string, error: Variant['error']) => void;
     setVariantModel: (projectId: string, variantId: string, model: string) => void;
     setPendingRequest: (projectId: string, variantId: string, request: Variant['pendingRequest']) => void;
@@ -109,6 +113,14 @@ export const useProjectStore = create<ProjectStore>()(persist((set, get) => ({
     editorMode: 'preview',
     settings: INITIAL_SETTINGS,
     isSettingsOpen: false,
+    streams: {},
+
+    setStream: (variantId, stream) => {
+        const streams = { ...get().streams };
+        if (stream) streams[variantId] = stream;
+        else delete streams[variantId];
+        set({ streams });
+    },
 
     createProject: (title) => {
         const id = generateId();
@@ -212,13 +224,12 @@ export const useProjectStore = create<ProjectStore>()(persist((set, get) => ({
         }));
     },
 
-    updateVariantStatus: (projectId, variantId, status, streamedCode) => {
+    updateVariantStatus: (projectId, variantId, status) => {
         set(produce((state: AppState) => {
             const variant = state.projects[projectId]?.variants[variantId];
             if (variant) {
                 variant.status = status;
                 if (status === 'generating') delete variant.error;
-                if (streamedCode !== undefined) variant.streamedCode = streamedCode;
             }
         }));
     },

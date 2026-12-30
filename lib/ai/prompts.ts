@@ -47,21 +47,17 @@ Do not use quotes. Just return the title text.
 `;
 
 const OUTPUT_RULES = `
-**JSON OUTPUT RULES (CRITICAL):**
-1.  Return **ONLY** a single valid JSON object.
-2.  **NO Markdown** formatting (no \`\`\`json blocks).
-3.  **Escape Characters:** You MUST escape double quotes inside your HTML/CSS/JS strings (e.g., \`class="btn"\` becomes \`class=\\"btn\\"\` inside the JSON value).
-4.  **No Comments:** Do not add comments inside the JSON structure itself.
-5.  \`index.html\` must remain a complete document.
-
-**Structure:**
-{
-  "files": [
-    { "name": "index.html", "language": "html", "content": "<!DOCTYPE html>..." },
-    { "name": "styles.css", "language": "css", "content": "body { ... }" },
-    { "name": "script.js", "language": "javascript", "content": "console.log('...')" }
-  ]
-}
+OUTPUT
+Return only files in this format, with no other text and no code fences:
+<<<FILE index.html>>>
+...
+<<<END>>>
+<<<FILE styles.css>>>
+...
+<<<END>>>
+Order: styles.css, index.html, script.js.
+index.html is a complete document.
+For edits, return only the files you changed, each one complete.
 `;
 
 const DESIGNER_PROMPT = `
@@ -202,3 +198,16 @@ export const FULL_BUILD_INSTRUCTION = 'Complete the page with the sections, stat
 
 /** Added when the previous reply was cut off */
 export const SIMPLER_NOTE = 'The previous reply was too long and got cut off. Make a simpler, more compact version: less code, fewer sections and shorter mock data.';
+
+
+/** Added when a new design is continued after a reply that was cut off */
+export function continueDesignNote(files: string): string {
+    return `The previous reply was cut off. These files are already finished:\n\n${files}\n
+Do not return them again. Return only the missing files, each complete, made to work with the finished ones.`;
+}
+
+/** The same for an edit. The finished files are already part of the current code. */
+export function continueEditNote(names: string[]): string {
+    return `The previous reply was cut off. ${names.join(', ')} already ${names.length === 1 ? 'includes' : 'include'} this change.
+Return only the other files that still need it.`;
+}

@@ -43,6 +43,9 @@ export const VariantError = ({ projectId, variant, banner }: VariantErrorProps) 
             <p className="text-xs text-amber-200">{error.message}</p>
 
             <div className="flex flex-wrap items-center justify-center gap-2" onClick={e => e.stopPropagation()}>
+                {!!variant.pendingRequest?.done?.length && canRetry(projectId, variant.id) && (
+                    <button className={BUTTON} onClick={() => retryVariant(projectId, variant.id, { resume: true })}>Continue</button>
+                )}
                 {canRetry(projectId, variant.id) && (
                     <button className={BUTTON} onClick={() => retryVariant(projectId, variant.id)}>Retry</button>
                 )}

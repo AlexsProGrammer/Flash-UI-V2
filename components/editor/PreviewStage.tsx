@@ -14,8 +14,9 @@ import { buildPreview } from '../../lib/preview/buildPreview';
 import { usePreviewMessages } from '../../lib/preview/bridge';
 import { showInfo } from '../../utils/toastNotifications';
 import { Annotator, AnnotatorRef, AnnotationTool } from './Annotator';
-import { cancelVariant, requireApiKey, startRevision } from '../../lib/ai/jobs';
+import { requireApiKey, startRevision } from '../../lib/ai/jobs';
 import { VariantError } from '../VariantError';
+import { GenerationProgress } from '../GenerationProgress';
 
 type DeviceMode = 'desktop' | 'tablet' | 'mobile';
 
@@ -43,7 +44,6 @@ export const PreviewStage = () => {
 
     const containerRef = useRef<HTMLDivElement>(null);
     const iframeRef = useRef<HTMLIFrameElement>(null);
-    const codeScrollRef = useRef<HTMLPreElement>(null);
 
     const project = activeProjectId ? projects[activeProjectId] : null;
     const variant = project?.activeVariantId ? project.variants[project.activeVariantId] : null;
@@ -51,23 +51,23 @@ export const PreviewStage = () => {
     // Status Check
     const isGenerating = variant?.status === 'generating' || variant?.status === 'streaming';
 
-    // Auto-scroll logic for the code preview
-    useEffect(() => {
-        if (codeScrollRef.current) {
-            codeScrollRef.current.scrollTop = codeScrollRef.current.scrollHeight;
-        }
-    }, [variant?.streamedCode]);
-
     // Check if variant likely supports dark mode (naive check for simplicity)
     const hasDarkModeSupport = useMemo(() => {
         return !!variant?.currentFiles.some(f => f.name.endsWith('.css') &&
             (f.content.includes('@media (prefers-color-scheme: dark)') || f.content.includes('.dark')));
     }, [variant]);
 
+    // While a request runs, the page it has written so far is shown
+    const streamed = useProjectStore(state => variant ? state.streams[variant.id]?.preview : undefined);
+    const files = (isGenerating && streamed) || variant?.currentFiles;
+
     const srcDoc = useMemo(
-        () => buildPreview(variant?.currentFiles ?? [], { dark: darkMode }),
-        [variant?.currentFiles, darkMode]
+        () => buildPreview(files ?? [], { dark: darkMode }),
+        [files, darkMode]
     );
+
+    // A cut-off reply can leave files but no page
+    const hasPage = !!variant?.currentFiles.some(f => f.name === 'index.html');
 
     // An error belongs to one load of the page. Clear it before the next one can report.
     useLayoutEffect(() => setScriptError(null), [srcDoc, refreshKey, isGenerating]);
@@ -276,26 +276,19 @@ export const PreviewStage = () => {
                     }}
                 >
                     {variant ? (
-                        isGenerating ? (
-                            <div className="w-full h-full bg-[#09090b] relative flex flex-col p-6 overflow-hidden">
-                                <div className="absolute inset-0 bg-gradient-to-b from-indigo-500/5 to-transparent pointer-events-none" />
-                                <div className="text-indigo-400 text-sm font-mono mb-4 flex items-center gap-3 z-10">
-                                     <div className="w-2.5 h-2.5 rounded-full bg-indigo-500 animate-ping" />
-                                     <span className="animate-pulse">Constructing Neural UI...</span>
-                                     {project && (
-                                         <button
-                                             onClick={() => cancelVariant(project.id, variant.id)}
-                                             className="ml-auto font-sans text-xs text-white/60 hover:text-white border border-white/10 hover:border-white/30 rounded px-3 py-1"
-                                         >
-                                             Cancel
-                                         </button>
-                                     )}
-                                </div>
-                                <pre ref={codeScrollRef} className="text-xs font-mono text-green-400/80 overflow-hidden whitespace-pre-wrap break-all opacity-80 mask-image-b z-10">
-                                    {variant.streamedCode || "Initializing..."}
-                                </pre>
+                        isGenerating && project ? (
+                            <div className="w-full h-full relative">
+                                {streamed && (
+                                    <iframe
+                                        srcDoc={srcDoc}
+                                        title="Preview"
+                                        className="w-full h-full border-none bg-white"
+                                        sandbox="allow-scripts allow-forms"
+                                    />
+                                )}
+                                <GenerationProgress projectId={project.id} variantId={variant.id} />
                             </div>
-                        ) : project && variant.error && variant.currentFiles.length === 0 ? (
+                        ) : project && variant.error && !hasPage ? (
                             <VariantError projectId={project.id} variant={variant} />
                         ) : (
                             <>
@@ -321,7 +314,7 @@ export const PreviewStage = () => {
                 </div>
             </div>
 
-            {project && variant?.error && variant.currentFiles.length > 0 && (
+            {project && variant?.error && hasPage && (
                 <div className="absolute top-14 left-1/2 -translate-x-1/2 z-40 w-max max-w-[90%]">
                     <VariantError projectId={project.id} variant={variant} banner />
                 </div>

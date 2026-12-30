@@ -3,15 +3,17 @@
  * SPDX-License-Identifier: Apache-2.0
 */
 
-import { GenerateContentResponse, GoogleGenAI, Schema, Type } from "@google/genai";
+import { GenerateContentParameters, GenerateContentResponse, GoogleGenAI, Schema, Type } from "@google/genai";
 import { z } from 'zod';
 import { FileAsset, GenerationSettings, StyleSpec } from '../../types';
 import { LAYOUT_TYPES, styleSpecSchema } from '../projectSchema';
 import { DEFAULT_MODEL, TITLE_MODEL, migrateModelId } from '../../config/models';
 import { toInlineData } from './images';
-import { AiError } from './errors';
+import { AiError, toAiError } from './errors';
+import { createFileParser, languageOf, mergeFiles } from './fileStream';
 import {
-  EditContext, GENERATE_SYSTEM_PROMPT, OUTLINE_PROMPT, PlanContext, TITLE_PROMPT, artDirectorPrompt, editSystemPrompt
+  EditContext, GENERATE_SYSTEM_PROMPT, OUTLINE_PROMPT, PlanContext, TITLE_PROMPT, artDirectorPrompt,
+  continueDesignNote, continueEditNote, editSystemPrompt
 } from './prompts';
 
 export interface AvailableModel {
@@ -50,6 +52,23 @@ const PLAN_SCHEMA = object({
     })
   }
 });
+
+export interface StreamUpdate {
+  /** The new text */
+  delta: string;
+  /** The file being written */
+  current?: string;
+  /** The files of this reply that are complete */
+  files: FileAsset[];
+}
+
+export interface FileRequest {
+  images?: string[];
+  signal?: AbortSignal;
+  /** Finished files of an earlier reply that was cut off */
+  done?: FileAsset[];
+  onStream?: (update: StreamUpdate) => void;
+}
 
 const fileContext = (files: FileAsset[]) =>
   files.map(f => `File: ${f.name}\n\`\`\`${f.language}\n${f.content}\n\`\`\``).join('\n\n');
@@ -118,6 +137,13 @@ export class AiService {
     return text.substring(start, end + 1);
   }
 
+  /** Throws an AiError if the model refused to answer. */
+  private checkBlocked(response: GenerateContentResponse) {
+    if (response.promptFeedback?.blockReason || BLOCKED_REASONS.includes(String(response.candidates?.[0]?.finishReason))) {
+      throw new AiError('blocked');
+    }
+  }
+
   /** Returns the JSON of a reply. Throws an AiError if there is none. */
   private readJson(response: GenerateContentResponse): any {
     const candidate = response.candidates?.[0];
@@ -135,15 +161,67 @@ export class AiService {
     }
   }
 
-  /** Returns the files of a reply. Throws an AiError if it is not a usable design. */
-  private readFiles(response: GenerateContentResponse): FileAsset[] {
-    const data = this.readJson(response);
-    const files: any[] = Array.isArray(data?.files) ? data.files : [];
-    const complete = files.every(f => typeof f?.name === 'string' && typeof f.content === 'string');
-    if (!complete || !files.some(f => f.name === 'index.html' && f.content.trim())) {
-      throw new AiError('invalid');
+  /** The files of a reply in the older JSON format. Empty if it is something else. */
+  private readJsonFiles(text: string): FileAsset[] {
+    try {
+      const data = JSON.parse(this.cleanJson(text));
+      const files: any[] = Array.isArray(data?.files) ? data.files : [];
+      if (!files.every(f => typeof f?.name === 'string' && typeof f.content === 'string')) return [];
+      return files.map(f => ({ name: f.name, content: f.content, language: languageOf(f.name), isOpen: true, type: 'file' }));
+    } catch {
+      return [];
     }
-    return files.map(f => ({ ...f, isOpen: true, type: 'file' }));
+  }
+
+  /**
+   * Streams a reply and returns its files. If the reply breaks off, the error
+   * holds the files that were complete.
+   */
+  private async streamFiles(
+    client: GoogleGenAI,
+    params: GenerateContentParameters,
+    { signal, onStream }: FileRequest
+  ): Promise<FileAsset[]> {
+    const parser = createFileParser();
+    let text = '';
+    let reason = '';
+
+    try {
+      const stream = await client.models.generateContentStream(params);
+      for await (const chunk of stream) {
+        signal?.throwIfAborted();
+        this.checkBlocked(chunk);
+        reason = String(chunk.candidates?.[0]?.finishReason ?? '') || reason;
+
+        const delta = chunk.text ?? '';
+        if (!delta) continue;
+        text += delta;
+        parser.push(delta);
+        onStream?.({ delta, current: parser.current, files: parser.files });
+      }
+      signal?.throwIfAborted();
+    } catch (e) {
+      const error = toAiError(e);
+      if (error.kind !== 'blocked') error.files = parser.files;
+      throw error;
+    }
+
+    const { files, unfinished } = parser.finish();
+    // Without a finish reason, the connection ended before the reply did
+    if (reason === 'MAX_TOKENS' || !reason) {
+      const error = new AiError(text ? 'cut-off' : 'invalid');
+      error.files = files;
+      throw error;
+    }
+    // A forgotten end marker on the last file
+    const all = unfinished ? mergeFiles(files, [unfinished]) : files;
+    return all.length > 0 ? all : this.readJsonFiles(text);
+  }
+
+  /** Throws if the files are not a usable design. */
+  private requirePage(files: FileAsset[]): FileAsset[] {
+    if (!files.some(f => f.name === 'index.html' && f.content.trim())) throw new AiError('invalid');
+    return files;
   }
 
   /** Returns null when no title could be made. */
@@ -172,31 +250,28 @@ export class AiService {
     prompt: string, 
     settings: GenerationSettings, 
     apiKey: string,
-    { images, signal }: { images?: string[]; signal?: AbortSignal } = {}
+    request: FileRequest = {}
   ): Promise<FileAsset[]> {
     this.requireKey(apiKey);
 
-    const client = this.getClient(apiKey);
-    const modelId = this.resolveModel(settings);
-
+    const { images, signal, done = [] } = request;
     const contents: any = [
-        { text: prompt }
+        { text: done.length > 0 ? `${prompt}\n\n${continueDesignNote(fileContext(done))}` : prompt }
     ];
 
     images?.forEach(img => contents.push(toInlineData(img)));
 
-    const response = await client.models.generateContent({
-        model: modelId,
+    const files = await this.streamFiles(this.getClient(apiKey), {
+        model: this.resolveModel(settings),
         contents: contents,
         config: {
             systemInstruction: GENERATE_SYSTEM_PROMPT,
-            responseMimeType: "application/json",
             temperature: settings.temperature ?? 1.0,
             abortSignal: signal
         }
-    });
+    }, request);
 
-    return this.readFiles(response);
+    return this.requirePage(mergeFiles(done, files));
   }
 
   /** The art director: plans one direction per requested design, without code. */
@@ -257,35 +332,39 @@ export class AiService {
     return data.data;
   }
 
+  /** Returns all files: the changed ones merged into the current ones. */
   async modifyCode(
     currentFiles: FileAsset[], 
     instruction: string, 
     settings: GenerationSettings,
     apiKey: string,
     edit: EditContext,
-    { images, signal }: { images?: string[]; signal?: AbortSignal } = {}
+    request: FileRequest = {}
   ): Promise<FileAsset[]> {
     this.requireKey(apiKey);
-    
-    const client = this.getClient(apiKey);
+
+    const { images, signal, done = [] } = request;
+    const base = mergeFiles(currentFiles, done);
+    const note = done.length > 0 ? `\n\n${continueEditNote(done.map(f => f.name))}` : '';
 
     const contents: any = [
-        { text: `Current Code:\n${fileContext(currentFiles)}\n\nInstruction: ${instruction}` }
+        { text: `Current Code:\n${fileContext(base)}\n\nInstruction: ${instruction}${note}` }
     ];
 
     images?.forEach(img => contents.push(toInlineData(img)));
 
-    const response = await client.models.generateContent({
+    const files = await this.streamFiles(this.getClient(apiKey), {
         model: this.resolveModel(settings),
         contents: contents,
         config: {
             systemInstruction: editSystemPrompt({ ...edit, annotated: !!images?.length }),
-            responseMimeType: "application/json",
             abortSignal: signal
         }
-    });
+    }, request);
 
-    return this.readFiles(response);
+    // A continued edit may have nothing left to do
+    if (files.length === 0 && done.length === 0) throw new AiError('invalid');
+    return this.requirePage(mergeFiles(base, files));
   }
 }
 

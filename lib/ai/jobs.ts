@@ -6,13 +6,14 @@
 */
 
 import { useProjectStore } from '../../store';
-import { FileAsset, GenerationSettings, PendingRequest, Project, StyleSpec, Variant } from '../../types';
+import { FileAsset, GenerationSettings, PendingRequest, Project, StreamState, StyleSpec, Variant } from '../../types';
 import { generateId } from '../../utils';
 import { showError, showInfo, showSuccess } from '../../utils/toastNotifications';
 import { planDirections, summarizeSpec } from './artDirector';
 import { AiError, toAiError } from './errors';
+import { mergeFiles } from './fileStream';
 import { FULL_BUILD_INSTRUCTION, SIMPLER_NOTE, buildBrief, generatePrompt } from './prompts';
-import { aiService, KeyTestResult } from './service';
+import { aiService, KeyTestResult, StreamUpdate } from './service';
 
 export type { AvailableModel, KeyTestResult } from './service';
 
@@ -145,14 +146,69 @@ export function requireApiKey(): string | null {
     return null;
 }
 
+const CODE_TAIL = 4000;
+const UPDATE_INTERVAL = 100;
+
+/** Collects what a request writes and passes it to the store, at most ten times a second. */
+function createReporter(variantId: string) {
+    let state: StreamState = { step: '', startedAt: Date.now(), code: '' };
+    let done: FileAsset[] = [];
+    let base: FileAsset[] = [];
+    let shown = 0;
+    let lastFlush = 0;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+
+    const flush = () => {
+        clearTimeout(timer);
+        timer = undefined;
+        lastFlush = Date.now();
+        store().setStream(variantId, state);
+    };
+    const update = (changes: Partial<StreamState>) => {
+        state = { ...state, ...changes };
+        timer ??= setTimeout(flush, Math.max(0, lastFlush + UPDATE_INTERVAL - Date.now()));
+    };
+
+    return {
+        step: (step: string) => update({ step }),
+        /** Starts over, for a first or repeated attempt */
+        reset(finished: FileAsset[], source: FileAsset[]) {
+            done = finished;
+            base = source;
+            shown = 0;
+            update({ code: '', preview: undefined });
+        },
+        stream({ delta, current, files }: StreamUpdate) {
+            const changes: Partial<StreamState> = { code: (state.code + delta).slice(-CODE_TAIL) };
+            if (current) changes.step = `Writing ${current}`;
+            else if (files.some(f => f.name === 'script.js')) changes.step = 'Finishing';
+
+            // Replaced only when another file is complete, so the preview doesn't reload
+            if (files.length > shown) {
+                shown = files.length;
+                const written = mergeFiles(done, files);
+                if (['index.html', 'styles.css'].every(name => written.some(f => f.name === name))) {
+                    changes.preview = mergeFiles(base, written);
+                }
+            }
+            update(changes);
+        },
+        stop: () => clearTimeout(timer)
+    };
+}
+
+type Reporter = ReturnType<typeof createReporter>;
+
 /** One AI request, kept so that it can be run again. */
 interface Task {
-    /** Shown while the request runs */
-    message: string;
     /** Name of the history step */
     description: string;
     /** Saved with the variant, so the task can be rebuilt after a reload */
     request: PendingRequest;
+    /** Changes the design in place, so a cut-off reply leaves the working files alone */
+    inPlace?: boolean;
+    /** The files that the reply is merged into. Empty for a new design. */
+    base?: (variant: Variant) => FileAsset[];
     run: (context: {
         apiKey: string;
         project: Project;
@@ -160,7 +216,9 @@ interface Task {
         signal: AbortSignal;
         /** Set after a cut-off reply */
         simpler: boolean;
-        progress: (text: string) => void;
+        /** Finished files of a cut-off reply that is being continued */
+        done: FileAsset[];
+        reporter: Reporter;
     }) => Promise<FileAsset[]>;
 }
 
@@ -254,8 +312,21 @@ function finish(projectId: string, variantId: string, files: FileAsset[], descri
     store().saveCheckpoint(projectId, variantId, description);
 }
 
+interface RunOptions {
+    simpler?: boolean;
+    /** Finished files of an earlier cut-off reply. Kept until a request succeeds. */
+    finished?: FileAsset[];
+    /** Ask only for the rest, instead of starting over */
+    resume?: boolean;
+}
+
 /** Runs a task for a variant and writes the result, unless it was cancelled meanwhile. */
-async function execute(projectId: string, variantId: string, task: Task, simpler = false): Promise<Outcome> {
+async function execute(
+    projectId: string,
+    variantId: string,
+    task: Task,
+    { simpler = false, finished = [], resume = false }: RunOptions = {}
+): Promise<Outcome> {
     const key = jobKey(projectId, variantId);
     running.get(key)?.controller.abort(); // A newer request replaces the older one
 
@@ -263,25 +334,27 @@ async function execute(projectId: string, variantId: string, task: Task, simpler
     const { signal } = controller;
     running.set(key, { projectId, variantId, controller });
     tasks.set(key, task);
-    store().setPendingRequest(projectId, variantId, task.request);
+    store().setPendingRequest(projectId, variantId, { ...task.request, done: finished.length ? finished : undefined });
+    store().updateVariantStatus(projectId, variantId, 'generating');
 
-    const progress = (text: string) => store().updateVariantStatus(projectId, variantId, 'generating', text);
-    progress('// Waiting for a free slot...');
+    const reporter = createReporter(variantId);
+    reporter.step('Waiting for a free slot');
+    const done = resume ? finished : [];
 
     let release: (() => void) | undefined;
     try {
         release = await acquireSlot(signal);
-        progress(task.message);
 
         const files = await withRetry(
             () => {
                 const project = store().projects[projectId];
                 const variant = findVariant(projectId, variantId)!;
                 const apiKey = store().settings.apiKeys.gemini?.trim() ?? '';
-                return task.run({ apiKey, project, variant, signal, simpler, progress });
+                reporter.reset(done, task.base?.(variant) ?? []);
+                return task.run({ apiKey, project, variant, signal, simpler, done, reporter });
             },
             signal,
-            error => progress(`// ${error.kind === 'rate' ? 'Too many requests.' : error.message} Trying again shortly...`)
+            error => reporter.step(`${error.kind === 'rate' ? 'Too many requests.' : error.message} Trying again shortly`)
         );
         if (signal.aborted) return { ok: false };
 
@@ -292,12 +365,27 @@ async function execute(projectId: string, variantId: string, task: Task, simpler
 
         const error = toAiError(e);
         console.error(e);
+        if (error.files?.length) keepFinished(projectId, variantId, task, mergeFiles(done, error.files));
         store().setVariantError(projectId, variantId, { kind: error.kind, message: error.message });
         return { ok: false, error };
     } finally {
+        reporter.stop();
         release?.();
-        if (running.get(key)?.controller === controller) running.delete(key);
+        const current = running.get(key);
+        // A newer request has its own progress
+        if (!current || current.controller === controller) {
+            running.delete(key);
+            store().setStream(variantId, undefined);
+        }
     }
+}
+
+/** Saves the complete files of a broken-off reply, and shows them if there is no design yet. */
+function keepFinished(projectId: string, variantId: string, task: Task, done: FileAsset[]) {
+    const variant = findVariant(projectId, variantId);
+    if (!variant) return;
+    store().setPendingRequest(projectId, variantId, { ...task.request, done });
+    if (!task.inPlace) store().setFiles(projectId, variantId, mergeFiles(task.base?.(variant) ?? [], done));
 }
 
 /** Shows one toast for all failures of a batch. */
@@ -313,10 +401,15 @@ export function cancelVariant(projectId: string, variantId: string) {
     const key = jobKey(projectId, variantId);
     running.get(key)?.controller.abort();
     running.delete(key);
+    store().setStream(variantId, undefined);
 
     const variant = findVariant(projectId, variantId);
     if (!variant) return;
-    if (variant.currentFiles.length > 0) {
+    // A cancelled Continue can be continued again
+    if (variant.pendingRequest?.done?.length) {
+        store().setVariantError(projectId, variantId, { kind: 'cut-off', message: new AiError('cut-off').message });
+    }
+    else if (variant.currentFiles.length > 0) {
         store().updateVariantStatus(projectId, variantId, 'idle');
         store().setPendingRequest(projectId, variantId, undefined);
     }
@@ -325,19 +418,17 @@ export function cancelVariant(projectId: string, variantId: string) {
 
 /** `plan` is shared between the designs of a batch. A retry plans on its own. */
 function generationTask(images?: string[], plan?: Planner): Task {
-    const message = '// Connecting to AI Service...';
     let batchPlan = plan;
     return {
-        message,
         description: 'Initial Generation',
         request: { kind: 'generate', images },
-        run: async ({ apiKey, project, variant, signal, simpler, progress }) => {
-            if (!variant.styleSpec) progress('// Planning the design direction...');
+        run: async ({ apiKey, project, variant, signal, simpler, done, reporter }) => {
+            if (!variant.styleSpec) reporter.step('Planning');
             // A later attempt plans again, in case the shared call failed
             const planner = batchPlan ?? sharedPlan({ projectId: project.id, variantIds: [variant.id], images })(variant.id);
             batchPlan = undefined;
             const spec = await resolveSpec({ projectId: project.id, variantId: variant.id, planner, signal });
-            progress(message);
+            reporter.step('Waiting for Gemini');
 
             const brief = buildBrief(project, variant.settings, { prompt: variant.prompt, imageCount: images?.length });
             const prompt = generatePrompt(brief, { style: variant.styleDirective, spec });
@@ -345,7 +436,7 @@ function generationTask(images?: string[], plan?: Planner): Task {
                 simpler ? `${prompt}\n${SIMPLER_NOTE}` : prompt,
                 variant.settings,
                 apiKey,
-                { images, signal }
+                { images, signal, done, onStream: reporter.stream }
             );
         }
     };
@@ -359,16 +450,16 @@ function redesignTask(styleDirective: string, source: FileAsset[]): Task {
     // Kept for retries, so only the failed step runs again
     let content: { outline: string; look: string } | undefined;
     return {
-        message: '// Reading the current design...',
         description: `Random Mix: ${styleDirective}`,
         request: { kind: 'redesign', styleDirective },
-        run: async ({ apiKey, project, variant, signal, simpler, progress }) => {
+        run: async ({ apiKey, project, variant, signal, simpler, done, reporter }) => {
+            reporter.step('Reading the current design');
             content ??= await aiService.outlineContent(source, variant.settings, apiKey, { signal });
 
-            if (!variant.styleSpec) progress('// Planning a different direction...');
+            if (!variant.styleSpec) reporter.step('Planning');
             const planner = sharedPlan({ projectId: project.id, variantIds: [variant.id], otherLooks: [content.look] })(variant.id);
             const spec = await resolveSpec({ projectId: project.id, variantId: variant.id, planner, signal });
-            progress(`// Applying Radical Style Transfer: ${spec?.name ?? styleDirective}...`);
+            reporter.step('Waiting for Gemini');
 
             const brief = buildBrief(project, variant.settings, { prompt: variant.prompt });
             const prompt = generatePrompt(brief, { style: styleDirective, spec, outline: content.outline });
@@ -376,7 +467,7 @@ function redesignTask(styleDirective: string, source: FileAsset[]): Task {
                 simpler ? `${prompt}\n${SIMPLER_NOTE}` : prompt,
                 variant.settings,
                 apiKey,
-                { signal }
+                { signal, done, onStream: reporter.stream }
             );
         }
     };
@@ -384,8 +475,7 @@ function redesignTask(styleDirective: string, source: FileAsset[]): Task {
 
 /** Changes the files returned by `source` as instructed. */
 function modificationTask(
-    { message, description, instruction, source, from, images }: {
-        message: string;
+    { description, instruction, source, from, images }: {
         description: string;
         instruction: string;
         source: (variant: Variant) => FileAsset[];
@@ -395,21 +485,25 @@ function modificationTask(
     }
 ): Task {
     return {
-        message,
         description,
-        request: { kind: 'modify', message, description, instruction, source: from, images },
-        run: ({ apiKey, project, variant, signal, simpler }) => aiService.modifyCode(
-            source(variant),
-            simpler ? `${instruction}\n${SIMPLER_NOTE}` : instruction,
-            variant.settings,
-            apiKey,
-            {
-                brief: buildBrief(project, variant.settings, { prompt: variant.prompt }),
-                style: variant.styleDirective,
-                spec: variant.styleSpec
-            },
-            { images, signal }
-        )
+        request: { kind: 'modify', description, instruction, source: from, images },
+        inPlace: from === 'current',
+        base: source,
+        run: ({ apiKey, project, variant, signal, simpler, done, reporter }) => {
+            reporter.step('Waiting for Gemini');
+            return aiService.modifyCode(
+                source(variant),
+                simpler ? `${instruction}\n${SIMPLER_NOTE}` : instruction,
+                variant.settings,
+                apiKey,
+                {
+                    brief: buildBrief(project, variant.settings, { prompt: variant.prompt }),
+                    style: variant.styleDirective,
+                    spec: variant.styleSpec
+                },
+                { images, signal, done, onStream: reporter.stream }
+            );
+        }
     };
 }
 
@@ -426,11 +520,11 @@ function retryTask(projectId: string, variantId: string): Task | undefined {
 
     // Older versions saved a Radical Variation as a modification with a style
     if (request?.kind === 'redesign' || (request?.kind === 'modify' && request.styleDirective)) {
-        if (variant.currentFiles.length > 0 || !parentFiles?.length) return undefined;
+        if ((variant.currentFiles.length > 0 && !request.done) || !parentFiles?.length) return undefined;
         return redesignTask(request.styleDirective!, structuredClone(parentFiles));
     }
     if (request?.kind === 'modify') {
-        const { source: from, kind, styleDirective, ...options } = request;
+        const { source: from, kind, styleDirective, done, ...options } = request;
         const files = from === 'current' ? variant.currentFiles : parentFiles;
         if (!files?.length) return undefined;
         return modificationTask({
@@ -439,8 +533,8 @@ function retryTask(projectId: string, variantId: string): Task | undefined {
             source: from === 'current' ? current => current.currentFiles : () => structuredClone(files)
         });
     }
-    // Only a design without files is generated from scratch
-    if (variant.currentFiles.length > 0) return undefined;
+    // Only a design without files, or with a cut-off reply, is generated from scratch
+    if (variant.currentFiles.length > 0 && !request?.done) return undefined;
     return generationTask(request?.images);
 }
 
@@ -449,12 +543,13 @@ export const canRetry = (projectId: string, variantId: string): boolean => !!ret
 export async function retryVariant(
     projectId: string,
     variantId: string,
-    { model, simpler }: { model?: string; simpler?: boolean } = {}
+    { model, simpler, resume }: { model?: string; simpler?: boolean; resume?: boolean } = {}
 ) {
     const task = retryTask(projectId, variantId);
     if (!task || !requireApiKey()) return;
     if (model) store().setVariantModel(projectId, variantId, model);
-    report([await execute(projectId, variantId, task, simpler)]);
+    const finished = findVariant(projectId, variantId)?.pendingRequest?.done;
+    report([await execute(projectId, variantId, task, { simpler, resume, finished })]);
 }
 
 interface NewVariantOptions {
@@ -537,7 +632,6 @@ export async function startRevision(
     if (!requireApiKey() || !variant || variant.currentFiles.length === 0) return false;
 
     const outcome = await execute(projectId, variantId, modificationTask({
-        message: '// Applying your feedback...',
         description: `Feedback: ${instruction}`,
         instruction,
         source: current => current.currentFiles,
@@ -579,7 +673,6 @@ export async function startDerivedVariant(projectId: string, sourceId: string, o
                 settings: source.settings
             };
             task = modificationTask({
-                message: '// Forking and Modifying...',
                 description: `Fork with: ${instruction}`,
                 instruction,
                 from: 'parent',
@@ -602,7 +695,6 @@ export async function startDerivedVariant(projectId: string, sourceId: string, o
                 settings: source.settings
             };
             task = modificationTask({
-                message: '// Constructing Full Application Architecture...',
                 description: 'Full Build Generation',
                 instruction: FULL_BUILD_INSTRUCTION,
                 from: 'parent',

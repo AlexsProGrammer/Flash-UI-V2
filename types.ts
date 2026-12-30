@@ -79,13 +79,15 @@ export interface HistoryStep {
 }
 
 /** The last AI request of a variant, saved so that Retry still works after a reload. */
-export type PendingRequest =
+export type PendingRequest = {
+  /** Finished files of a reply that was cut off, for Continue */
+  done?: FileAsset[];
+} & (
   | { kind: 'generate'; images?: string[] }
   /** Radical Variation: a new design from the content of the parent */
   | { kind: 'redesign'; styleDirective: string }
   | {
       kind: 'modify';
-      message: string;
       description: string;
       instruction: string;
       /** Whose files are changed */
@@ -93,7 +95,17 @@ export type PendingRequest =
       /** Only in data saved before 0.0.11, where it marks a Radical Variation */
       styleDirective?: string;
       images?: string[];
-    };
+    });
+
+/** What a running request has written so far. Never saved. */
+export interface StreamState {
+  step: string;
+  startedAt: number;
+  /** The end of the reply */
+  code: string;
+  /** The page, once it can be shown */
+  preview?: FileAsset[];
+}
 
 // A specific version/design (Unified "Design" and "Variant")
 export interface Variant {
@@ -117,8 +129,6 @@ export interface Variant {
   error?: { kind: AiErrorKind; message: string };
   pendingRequest?: PendingRequest;
   isMain: boolean;
-  // For the streaming effect in ArtifactCard
-  streamedCode?: string; 
 }
 
 // A Project Container (Tab)

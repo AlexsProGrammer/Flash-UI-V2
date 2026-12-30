@@ -63,7 +63,6 @@ export function createDefaultCards(): ArtifactCardConfig[] {
 
 /** Ends a request that is no longer running. Returns the variant for convenience. */
 export function settleVariant(variant: Variant, reason: 'interrupted' | 'cancelled'): Variant {
-    delete variant.streamedCode;
     if (variant.status !== 'generating' && variant.status !== 'streaming') return variant;
 
     // Cancelling keeps a working design as it was. An interruption is always reported.
@@ -157,17 +156,19 @@ const historyStep = z.object({
 
 const images = z.array(z.string()).optional();
 
+const done = z.array(file).optional();
+
 const pendingRequest = z.discriminatedUnion('kind', [
-    z.object({ kind: z.literal('generate'), images }),
-    z.object({ kind: z.literal('redesign'), styleDirective: z.string() }),
+    z.object({ kind: z.literal('generate'), images, done }),
+    z.object({ kind: z.literal('redesign'), styleDirective: z.string(), done }),
     z.object({
         kind: z.literal('modify'),
-        message: z.string(),
         description: z.string(),
         instruction: z.string(),
         source: z.enum(['current', 'parent']),
         styleDirective: z.string().optional(),
-        images
+        images,
+        done
     })
 ]);
 
