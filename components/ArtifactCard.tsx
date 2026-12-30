@@ -6,13 +6,17 @@
 import React, { useEffect, useRef, useMemo } from 'react';
 import { Variant } from '../types';
 import { buildPreview } from '../lib/preview/buildPreview';
+import { cancelVariant } from '../lib/ai/jobs';
+import { VariantError } from './VariantError';
 
 interface ArtifactCardProps {
+    projectId: string;
     variant: Variant;
     onClick: () => void;
 }
 
 const ArtifactCard = React.memo(({ 
+    projectId,
     variant, 
     onClick 
 }: ArtifactCardProps) => {
@@ -26,6 +30,8 @@ const ArtifactCard = React.memo(({
     }, [variant.streamedCode]);
 
     const isGenerating = variant.status === 'generating' || variant.status === 'streaming';
+
+    const failedEmpty = !!variant.error && variant.currentFiles.length === 0;
 
     const srcDoc = useMemo(() => buildPreview(variant.currentFiles ?? []), [variant.currentFiles]);
 
@@ -66,6 +72,12 @@ const ArtifactCard = React.memo(({
                          <div className="text-indigo-400 text-xs font-mono mb-2 flex items-center gap-2">
                              <div className="w-2 h-2 rounded-full bg-indigo-500 animate-ping" />
                              Constructing Neural UI...
+                             <button
+                                 onClick={(e) => { e.stopPropagation(); cancelVariant(projectId, variant.id); }}
+                                 className="ml-auto font-sans text-white/60 hover:text-white border border-white/10 hover:border-white/30 rounded px-2 py-0.5"
+                             >
+                                 Cancel
+                             </button>
                          </div>
                         <pre ref={codeRef} className="text-[10px] font-mono text-green-400/80 overflow-hidden whitespace-pre-wrap break-all opacity-80 mask-image-b">
                             {variant.streamedCode || "Initializing..."}
@@ -73,21 +85,29 @@ const ArtifactCard = React.memo(({
                     </div>
                 )}
 
-                {/* Iframe Preview */}
-                <iframe 
-                    srcDoc={srcDoc} 
-                    title={variant.id} 
-                    sandbox="allow-scripts allow-forms"
-                    className="w-[200%] h-[200%] border-none scale-50 origin-top-left pointer-events-none"
-                    scrolling="no"
-                />
+                {failedEmpty ? (
+                    <VariantError projectId={projectId} variant={variant} />
+                ) : (
+                    <>
+                        {/* Iframe Preview */}
+                        <iframe 
+                            srcDoc={srcDoc} 
+                            title={variant.id} 
+                            sandbox="allow-scripts allow-forms"
+                            className="w-[200%] h-[200%] border-none scale-50 origin-top-left pointer-events-none"
+                            scrolling="no"
+                        />
                 
-                {/* Hover Overlay */}
-                <div className="absolute inset-0 bg-black/50 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center backdrop-blur-[1px]">
-                    <span className="bg-white text-black px-4 py-2 rounded-full font-medium text-sm transform scale-90 group-hover:scale-100 transition-transform">
-                        Open Editor
-                    </span>
-                </div>
+                        {/* Hover Overlay */}
+                        <div className="absolute inset-0 bg-black/50 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center backdrop-blur-[1px]">
+                            <span className="bg-white text-black px-4 py-2 rounded-full font-medium text-sm transform scale-90 group-hover:scale-100 transition-transform">
+                                Open Editor
+                            </span>
+                        </div>
+
+                        {variant.error && <VariantError projectId={projectId} variant={variant} banner />}
+                    </>
+                )}
             </div>
         </div>
     );

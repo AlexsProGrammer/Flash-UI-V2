@@ -3,10 +3,11 @@
  * SPDX-License-Identifier: Apache-2.0
 */
 
-import { GoogleGenAI } from "@google/genai";
+import { GenerateContentResponse, GoogleGenAI } from "@google/genai";
 import { FileAsset, GenerationSettings } from '../../types';
 import { DEFAULT_MODEL, TITLE_MODEL, migrateModelId } from '../../config/models';
 import { toInlineData } from './images';
+import { AiError } from './errors';
 
 export interface AvailableModel {
   id: string;
@@ -16,6 +17,9 @@ export interface AvailableModel {
 export type KeyTestResult =
   | { status: 'valid'; models: AvailableModel[] }
   | { status: 'rejected' | 'offline'; message: string };
+
+// Finish reasons that mean the model refused, not that something broke
+const BLOCKED_REASONS = ['SAFETY', 'RECITATION', 'BLOCKLIST', 'PROHIBITED_CONTENT', 'SPII', 'IMAGE_SAFETY'];
 
 export class AiService {
   private getClient(apiKey: string) {
@@ -29,7 +33,7 @@ export class AiService {
 
   private requireKey(apiKey: string) {
     if (!apiKey?.trim()) {
-      throw new Error("Gemini API Key is missing. Please add your API key in Global Settings.");
+      throw new AiError('key', 'No API key is set.');
     }
   }
 
@@ -81,6 +85,31 @@ export class AiService {
     return text.substring(start, end + 1);
   }
 
+  /** Returns the files of a reply. Throws an AiError if it is not a usable design. */
+  private readFiles(response: GenerateContentResponse): FileAsset[] {
+    const candidate = response.candidates?.[0];
+    const reason = String(candidate?.finishReason ?? '');
+    if (response.promptFeedback?.blockReason || !candidate || BLOCKED_REASONS.includes(reason)) {
+      throw new AiError('blocked');
+    }
+    // Checked before the text, which is half a document at this point
+    if (reason === 'MAX_TOKENS') throw new AiError('cut-off');
+
+    let data: any;
+    try {
+      data = JSON.parse(this.cleanJson(response.text ?? ''));
+    } catch (e) {
+      throw new AiError('invalid', undefined, undefined, { cause: e });
+    }
+
+    const files: any[] = Array.isArray(data?.files) ? data.files : [];
+    const complete = files.every(f => typeof f?.name === 'string' && typeof f.content === 'string');
+    if (!complete || !files.some(f => f.name === 'index.html' && f.content.trim())) {
+      throw new AiError('invalid');
+    }
+    return files.map(f => ({ ...f, isOpen: true, type: 'file' }));
+  }
+
   /** Returns null when no title could be made. */
   async generateProjectTitle(prompt: string, apiKey: string): Promise<string | null> {
     this.requireKey(apiKey);
@@ -113,8 +142,7 @@ export class AiService {
     prompt: string, 
     settings: GenerationSettings, 
     apiKey: string,
-    images?: string[],
-    onStream?: (chunk: string) => void
+    { images, signal }: { images?: string[]; signal?: AbortSignal } = {}
   ): Promise<FileAsset[]> {
     this.requireKey(apiKey);
 
@@ -167,28 +195,18 @@ Your goal is to generate **stunning, high-fidelity, production-ready** web inter
 
     images?.forEach(img => contents.push(toInlineData(img)));
 
-    try {
-        const response = await client.models.generateContent({
-            model: modelId,
-            contents: contents,
-            config: {
-                systemInstruction: systemPrompt,
-                responseMimeType: "application/json",
-                temperature: settings.temperature ?? 1.0
-            }
-        });
-
-        const jsonStr = this.cleanJson(response.text || "{}");
-        const data = JSON.parse(jsonStr);
-        
-        if (data.files && Array.isArray(data.files)) {
-            return data.files.map((f: any) => ({ ...f, isOpen: true, type: 'file' }));
+    const response = await client.models.generateContent({
+        model: modelId,
+        contents: contents,
+        config: {
+            systemInstruction: systemPrompt,
+            responseMimeType: "application/json",
+            temperature: settings.temperature ?? 1.0,
+            abortSignal: signal
         }
-        return [];
-    } catch (e) {
-        console.error("AI Generation Error", e);
-        throw e;
-    }
+    });
+
+    return this.readFiles(response);
   }
 
   async modifyCode(
@@ -196,7 +214,7 @@ Your goal is to generate **stunning, high-fidelity, production-ready** web inter
     instruction: string, 
     settings: GenerationSettings,
     apiKey: string,
-    { styleDirective, images }: { styleDirective?: string; images?: string[] } = {}
+    { styleDirective, images, signal }: { styleDirective?: string; images?: string[]; signal?: AbortSignal } = {}
   ): Promise<FileAsset[]> {
     this.requireKey(apiKey);
     
@@ -234,36 +252,17 @@ Your goal is to generate **stunning, high-fidelity, production-ready** web inter
 
     images?.forEach(img => contents.push(toInlineData(img)));
 
-    try {
-        const response = await client.models.generateContent({
-            model: this.resolveModel(settings),
-            contents: contents,
-            config: {
-                systemInstruction: systemPrompt,
-                responseMimeType: "application/json"
-            }
-        });
-
-        const jsonStr = this.cleanJson(response.text || "{}");
-        const data = JSON.parse(jsonStr);
-        
-        if (data.files && Array.isArray(data.files)) {
-            return data.files.map((f: any) => ({ ...f, isOpen: true, type: 'file' }));
+    const response = await client.models.generateContent({
+        model: this.resolveModel(settings),
+        contents: contents,
+        config: {
+            systemInstruction: systemPrompt,
+            responseMimeType: "application/json",
+            abortSignal: signal
         }
-        return currentFiles;
-    } catch (e) {
-        console.error("AI Modification Error", e);
-        throw e;
-    }
-  }
+    });
 
-  async fullBuild(
-    currentFiles: FileAsset[],
-    settings: GenerationSettings,
-    apiKey: string
-  ): Promise<FileAsset[]> {
-      const instruction = "Refactor this code into a fully featured, production-ready application. Expand functionality, add responsive design, improve styling, and ensure accessibility. Add navigation, footer, and proper layout structure. Ensure the design is visually stunning.";
-      return this.modifyCode(currentFiles, instruction, settings, apiKey);
+    return this.readFiles(response);
   }
 }
 

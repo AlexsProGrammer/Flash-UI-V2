@@ -31,6 +31,8 @@ interface ProjectStore extends AppState {
     renameVariant: (projectId: string, variantId: string, newName: string) => void;
     setActiveVariant: (projectId: string, variantId: string) => void;
     updateVariantStatus: (projectId: string, variantId: string, status: Variant['status'], streamedCode?: string) => void;
+    setVariantError: (projectId: string, variantId: string, error: Variant['error']) => void;
+    setVariantModel: (projectId: string, variantId: string, model: string) => void;
     
     // File Actions
     updateFile: (projectId: string, variantId: string, fileName: string, content: string) => void;
@@ -202,8 +204,27 @@ export const useProjectStore = create<ProjectStore>((set, get) => ({
             const variant = state.projects[projectId]?.variants[variantId];
             if (variant) {
                 variant.status = status;
+                if (status === 'generating') delete variant.error;
                 if (streamedCode !== undefined) variant.streamedCode = streamedCode;
             }
+        }));
+    },
+
+    // Without an error, the variant goes back to idle
+    setVariantError: (projectId, variantId, error) => {
+        set(produce((state: AppState) => {
+            const variant = state.projects[projectId]?.variants[variantId];
+            if (variant) {
+                variant.status = error ? 'error' : 'idle';
+                variant.error = error;
+            }
+        }));
+    },
+
+    setVariantModel: (projectId, variantId, model) => {
+        set(produce((state: AppState) => {
+            const variant = state.projects[projectId]?.variants[variantId];
+            if (variant) variant.settings.model = model;
         }));
     },
 
@@ -246,7 +267,11 @@ export const useProjectStore = create<ProjectStore>((set, get) => ({
                 if (file) {
                     file.content = content;
                 }
-                variant.status = 'idle'; 
+                // A manual edit must not end a running request
+                if (variant.status === 'error') {
+                    variant.status = 'idle';
+                    delete variant.error;
+                }
             }
         }));
     },
@@ -450,7 +475,14 @@ export const useProjectStore = create<ProjectStore>((set, get) => ({
                 if (settings?.model) settings.model = migrateModelId(settings.model);
             };
             migrate(project.globalSettings);
-            Object.values(project.variants).forEach(v => migrate(v.settings));
+            Object.values(project.variants).forEach(v => {
+                migrate(v.settings);
+                // A request that was running at export time is not running here
+                if (v.status === 'generating' || v.status === 'streaming') {
+                    v.status = v.currentFiles.length ? 'idle' : 'error';
+                    if (v.status === 'error') v.error = { kind: 'cancelled', message: 'Generation cancelled.' };
+                }
+            });
             project.cardConfigs?.forEach(c => migrate(c.settings as GenerationSettings | undefined));
 
             state.projects[project.id] = project;

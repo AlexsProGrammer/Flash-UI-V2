@@ -3,6 +3,8 @@
  * SPDX-License-Identifier: Apache-2.0
 */
 
+import type { AiErrorKind } from './lib/ai/errors';
+
 export type AiProvider = 'gemini' | 'openrouter' | 'local';
 export type DeviceType = 'desktop' | 'tablet' | 'mobile';
 export type ThemeMode = 'light' | 'dark' | 'system';
@@ -61,6 +63,8 @@ export interface Variant {
   historyIndex: number; // Current position in history stack
   settings: GenerationSettings;
   status: 'idle' | 'generating' | 'error' | 'streaming';
+  /** Why the last request failed. Cleared when a new one starts. */
+  error?: { kind: AiErrorKind; message: string };
   isMain: boolean;
   // For the streaming effect in ArtifactCard
   streamedCode?: string; 

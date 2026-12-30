@@ -14,7 +14,8 @@ import { buildPreview } from '../../lib/preview/buildPreview';
 import { usePreviewMessages } from '../../lib/preview/bridge';
 import { showInfo } from '../../utils/toastNotifications';
 import { Annotator, AnnotatorRef, AnnotationTool } from './Annotator';
-import { requireApiKey, startRevision } from '../../lib/ai/jobs';
+import { cancelVariant, requireApiKey, startRevision } from '../../lib/ai/jobs';
+import { VariantError } from '../VariantError';
 
 type DeviceMode = 'desktop' | 'tablet' | 'mobile';
 
@@ -281,11 +282,21 @@ export const PreviewStage = () => {
                                 <div className="text-indigo-400 text-sm font-mono mb-4 flex items-center gap-3 z-10">
                                      <div className="w-2.5 h-2.5 rounded-full bg-indigo-500 animate-ping" />
                                      <span className="animate-pulse">Constructing Neural UI...</span>
+                                     {project && (
+                                         <button
+                                             onClick={() => cancelVariant(project.id, variant.id)}
+                                             className="ml-auto font-sans text-xs text-white/60 hover:text-white border border-white/10 hover:border-white/30 rounded px-3 py-1"
+                                         >
+                                             Cancel
+                                         </button>
+                                     )}
                                 </div>
                                 <pre ref={codeScrollRef} className="text-xs font-mono text-green-400/80 overflow-hidden whitespace-pre-wrap break-all opacity-80 mask-image-b z-10">
                                     {variant.streamedCode || "Initializing..."}
                                 </pre>
                             </div>
+                        ) : project && variant.error && variant.currentFiles.length === 0 ? (
+                            <VariantError projectId={project.id} variant={variant} />
                         ) : (
                             <>
                                 <Annotator 
@@ -309,6 +320,12 @@ export const PreviewStage = () => {
                     )}
                 </div>
             </div>
+
+            {project && variant?.error && variant.currentFiles.length > 0 && (
+                <div className="absolute top-14 left-1/2 -translate-x-1/2 z-40 w-max max-w-[90%]">
+                    <VariantError projectId={project.id} variant={variant} banner />
+                </div>
+            )}
 
             {scriptError && !isGenerating && (
                 <div role="status" title={scriptError} className="absolute bottom-3 left-3 z-40 flex items-center gap-2 max-w-[60%] bg-[#18181b]/95 border border-amber-500/30 rounded-lg px-3 py-1.5 text-xs text-amber-300 shadow-xl">

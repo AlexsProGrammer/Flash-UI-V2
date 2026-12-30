@@ -166,6 +166,7 @@ export const Dashboard = () => {
                                     .map(variant => (
                                     <ArtifactCard 
                                         key={variant.id}
+                                        projectId={activeProject.id}
                                         variant={variant}
                                         onClick={() => handleCardClick(variant.id)}
                                     />

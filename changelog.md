@@ -3,6 +3,22 @@
 
 All notable changes to the FlashUI project will be documented in this file.
 
+## [0.0.8] - 2026-12-30
+### Added
+- Failed designs now say why (rejected key, rate limit, overload, unavailable model, cut-off reply, declined request, incomplete reply or no connection), with buttons to **Retry**, **Remove**, **Open settings**, **Change model** or **Try a simpler version**.
+- A **Cancel** button on generating cards and in the editor. Deleting a design or closing a project cancels its request too.
+- Rate limits and overload are retried up to twice, and an incomplete reply once.
+
+### Changed
+- At most 3 designs are generated at once. The rest wait their turn.
+- A batch of failures shows one message, and Settings only opens by itself for a rejected key.
+
+### Fixed
+- A reply without any files, or without `index.html`, no longer counts as a success or replaces a working design.
+- A failed change keeps the last working design visible.
+- Editing a file while a request is running no longer marks the design as finished.
+- Imported projects no longer contain designs stuck on "Generating".
+
 ## [0.0.7] - 2026-12-30
 ### Added
 - A **Test key** button in Settings that reports whether the key is valid, rejected or Google is unreachable.
