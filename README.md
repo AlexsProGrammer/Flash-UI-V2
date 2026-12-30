@@ -62,7 +62,7 @@ This project is an enhanced evolution of the original **Flash UI** by **[@ammaar
 
 ```bash
 # Clone the repository
-git clone https://github.com/AlexsdeG/Flash-UI-V2.git
+git clone https://github.com/AlexsProGrammer/Flash-UI-V2.git
 cd Flash-UI-V2
 
 # Install dependencies

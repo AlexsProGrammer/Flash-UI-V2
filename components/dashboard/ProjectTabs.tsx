@@ -144,7 +144,7 @@ export const ProjectTabs = () => {
 
             <div className="flex items-center gap-1 shrink-0">
                 <a
-                    href="https://github.com/AlexsdeG/Flash-UI-V2"
+                    href="https://github.com/AlexsProGrammer/Flash-UI-V2"
                     target="_blank"
                     rel="noreferrer"
                     className="max-sm:hidden flex items-center justify-center text-white/60 hover:text-white p-2 hover:bg-white/10 rounded-full transition-colors"
