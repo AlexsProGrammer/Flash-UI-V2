@@ -9,7 +9,7 @@ import { ApiError } from '@google/genai';
 
 export type AiErrorKind =
     | 'key' | 'rate' | 'busy' | 'model' | 'cut-off' | 'blocked' | 'invalid' | 'network'
-    | 'cancelled' | 'unknown';
+    | 'cancelled' | 'interrupted' | 'unknown';
 
 const MESSAGES: Record<AiErrorKind, string> = {
     key: 'Your API key was rejected.',
@@ -21,6 +21,7 @@ const MESSAGES: Record<AiErrorKind, string> = {
     invalid: 'The reply was incomplete.',
     network: 'No connection to Gemini.',
     cancelled: 'Generation cancelled.',
+    interrupted: 'Interrupted',
     unknown: 'The request failed.'
 };
 

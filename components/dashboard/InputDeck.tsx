@@ -13,7 +13,7 @@ import { showSuccess, showError } from '../../utils/toastNotifications';
 import { startBrief } from '../../lib/ai/jobs';
 import { useAttachedImages } from '../useAttachedImages';
 import { RANDOM_STYLES, INITIAL_PLACEHOLDERS } from '../../constants';
-import { importProjectFromJson } from '../../lib/export';
+import { importProjectsFromJson } from '../../lib/export';
 import { convertModelsObjectToArray } from '../../utils/validateModels';
 
 const APP_TYPES = [
@@ -48,8 +48,12 @@ export const InputDeck = () => {
     
     // Load custom colors
     useEffect(() => {
-        const saved = localStorage.getItem('flashui_custom_colors');
-        if (saved) setCustomColors(JSON.parse(saved));
+        try {
+            const saved = JSON.parse(localStorage.getItem('flashui_custom_colors') || '[]');
+            if (Array.isArray(saved)) setCustomColors(saved.filter(c => typeof c === 'string'));
+        } catch (e) {
+            console.error('Failed to load custom colors', e);
+        }
     }, []);
 
     // Cycle placeholder prompts
@@ -72,12 +76,12 @@ export const InputDeck = () => {
         const file = e.target.files?.[0];
         if (file) {
             try {
-                const project = await importProjectFromJson(file);
-                importProject(project);
-                showSuccess("Project imported successfully");
+                const imported = await importProjectsFromJson(file);
+                imported.forEach(importProject);
+                showSuccess(imported.length === 1 ? "Project imported successfully" : `${imported.length} projects imported`);
             } catch (err) {
                 console.error(err);
-                showError("✕ Failed to import project");
+                showError("✕ Failed to import project", err instanceof Error ? err.message : undefined);
             }
         }
         // Reset input

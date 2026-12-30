@@ -11,7 +11,7 @@ import {
 } from 'lucide-react';
 import { cn } from '../../utils';
 import { Variant } from '../../types';
-import { showSuccess } from '../../utils/toastNotifications';
+import { showSuccess, showUndo } from '../../utils/toastNotifications';
 import { requireApiKey, startDerivedVariant } from '../../lib/ai/jobs';
 import { RANDOM_STYLES } from '../../constants';
 import { downloadVariantAsZip } from '../../lib/export';
@@ -25,9 +25,6 @@ export const Sidebar = () => {
     } = useProjectStore();
 
     const [tab, setTab] = useState<'variants' | 'files'>('variants');
-    const [fileToDelete, setFileToDelete] = useState<string | null>(null);
-    const [variantToDelete, setVariantToDelete] = useState<string | null>(null);
-    
     // Variant State
     const [editingId, setEditingId] = useState<string | null>(null);
     const [editName, setEditName] = useState("");
@@ -50,11 +47,10 @@ export const Sidebar = () => {
     const variant = project?.activeVariantId ? project.variants[project.activeVariantId] : null;
 
     const visibleVariants = useMemo(() => {
-        if (!project || !project.activeVariantId) return [];
+        const activeVar = project?.activeVariantId ? project.variants[project.activeVariantId] : null;
+        if (!project || !activeVar) return [];
         const allVariants = Object.values(project.variants) as Variant[];
-        const activeVar = project.variants[project.activeVariantId];
-        const familyRootId = activeVar.rootId || (activeVar.parentId ? null : activeVar.id);
-        if (!familyRootId) return allVariants;
+        const familyRootId = activeVar.rootId || activeVar.id;
         return allVariants.filter(v => v.rootId === familyRootId || v.id === familyRootId);
     }, [project]);
 
@@ -109,10 +105,10 @@ export const Sidebar = () => {
         }
     };
     const handleDeleteFile = (e: React.MouseEvent, fileName: string) => {
-        e.stopPropagation(); setFileToDelete(fileName);
-    };
-    const confirmDeleteFile = () => {
-        if (variant && fileToDelete) { deleteFile(project.id, variant.id, fileToDelete); showSuccess("File deleted"); setFileToDelete(null); }
+        e.stopPropagation();
+        if (!variant) return;
+        const undo = deleteFile(project.id, variant.id, fileName);
+        if (undo) showUndo(`Deleted ${fileName}`, undo);
     };
     const startFileRename = (e: React.MouseEvent, fileName: string) => {
         e.stopPropagation(); setEditingFile(fileName); setEditFileName(fileName);
@@ -128,17 +124,11 @@ export const Sidebar = () => {
         if (editingId && editName.trim()) renameVariant(project.id, editingId, editName);
         setEditingId(null);
     };
-    const handleDelete = (e: React.MouseEvent, id: string) => {
+    const handleDelete = (e: React.MouseEvent, v: Variant) => {
         e.stopPropagation(); 
-        setVariantToDelete(id);
         setMenuOpenId(null);
-    };
-    const confirmDeleteVariant = () => {
-        if (variantToDelete) {
-            deleteVariant(project.id, variantToDelete);
-            showSuccess("Variant deleted");
-            setVariantToDelete(null);
-        }
+        const undo = deleteVariant(project.id, v.id);
+        if (undo) showUndo(`Deleted "${getVariantDisplayName(v)}"`, undo);
     };
 
     const submitHeaderRename = (e: React.FocusEvent<HTMLInputElement> | React.KeyboardEvent) => {
@@ -235,7 +225,7 @@ export const Sidebar = () => {
                                          <button onClick={(e) => { e.stopPropagation(); downloadVariantAsZip(v); showSuccess("Downloading Zip..."); }} className="w-full text-left px-3 py-2 text-xs text-white/70 hover:bg-white/5 hover:text-white flex items-center gap-2"><Download size={12} /> Download Code</button>
                                         <div className="h-px bg-white/5 my-1" />
                                         <button onClick={(e) => startRename(e, v)} className="w-full text-left px-3 py-2 text-xs text-white/70 hover:bg-white/5 flex items-center gap-2"><Edit2 size={12} /> Rename</button>
-                                        <button onClick={(e) => handleDelete(e, v.id)} className="w-full text-left px-3 py-2 text-xs text-red-400 hover:bg-red-500/10 flex items-center gap-2"><Trash2 size={12} /> Delete</button>
+                                        <button onClick={(e) => handleDelete(e, v)} className="w-full text-left px-3 py-2 text-xs text-red-400 hover:bg-red-500/10 flex items-center gap-2"><Trash2 size={12} /> Delete</button>
                                     </div>
                                 )}
                             </div>
@@ -287,32 +277,6 @@ export const Sidebar = () => {
             </div>
 
             {/* Modals */}
-            {fileToDelete && (
-                <div className="fixed inset-0 bg-black/80 z-50 flex items-center justify-center p-4">
-                    <div className="bg-[#18181b] border border-white/10 p-4 rounded-lg shadow-xl w-full max-w-xs" onClick={(e) => e.stopPropagation()}>
-                        <h3 className="text-sm font-semibold text-white mb-2">Delete File?</h3>
-                        <p className="text-xs text-white/70 mb-4">Delete <span className="text-white">{fileToDelete}</span>?</p>
-                        <div className="flex justify-end gap-2">
-                            <button onClick={(e) => { e.stopPropagation(); setFileToDelete(null); }} className="px-3 py-1.5 text-xs text-white/70 hover:text-white rounded">Cancel</button>
-                            <button onClick={(e) => { e.stopPropagation(); confirmDeleteFile(); }} className="px-3 py-1.5 text-xs bg-red-500/10 text-red-400 hover:bg-red-500/20 rounded">Delete</button>
-                        </div>
-                    </div>
-                </div>
-            )}
-            
-            {variantToDelete && (
-                <div className="fixed inset-0 bg-black/80 z-50 flex items-center justify-center p-4">
-                    <div className="bg-[#18181b] border border-white/10 p-4 rounded-lg shadow-xl w-full max-w-xs" onClick={(e) => e.stopPropagation()}>
-                        <h3 className="text-sm font-semibold text-white mb-2">Delete Variant?</h3>
-                        <p className="text-xs text-white/70 mb-4">Are you sure you want to delete this variant?</p>
-                        <div className="flex justify-end gap-2">
-                            <button onClick={(e) => { e.stopPropagation(); setVariantToDelete(null); }} className="px-3 py-1.5 text-xs text-white/70 hover:text-white rounded">Cancel</button>
-                            <button onClick={(e) => { e.stopPropagation(); confirmDeleteVariant(); }} className="px-3 py-1.5 text-xs bg-red-500/10 text-red-400 hover:bg-red-500/20 rounded">Delete</button>
-                        </div>
-                    </div>
-                </div>
-            )}
-
             {forkModalOpen && (
                  <div className="fixed inset-0 bg-black/80 z-50 flex items-center justify-center p-4">
                     <div className="bg-[#18181b] border border-white/10 rounded-xl w-full max-w-sm p-6 shadow-2xl" onClick={(e) => e.stopPropagation()}>

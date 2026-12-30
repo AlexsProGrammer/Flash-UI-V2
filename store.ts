@@ -4,40 +4,50 @@
 */
 
 import { create } from 'zustand';
+import { persist } from 'zustand/middleware';
 import { produce } from 'immer';
 import { AppState, Project, Variant, GlobalSettings, ArtifactCardConfig, GenerationSettings, FileAsset, HistoryStep } from './types';
 import { generateId } from './utils';
-import { AI_MODELS, DEFAULT_MODEL, migrateModelId, migrateModels } from './config/models';
-import { RANDOM_STYLES } from './constants';
+import { AI_MODELS, DEFAULT_MODEL, migrateModels } from './config/models';
+import {
+    DEFAULT_GEN_SETTINGS, capHistory, createRandomCards, pickRandomStyles, promoteOldestFork, settleVariant
+} from './lib/projectSchema';
+import { STORAGE_NAME, SavedState, finishLoading, projectStorage } from './lib/storage';
 import { convertModelsArrayToObject } from './utils/validateModels';
 import { getGeminiApiKey, storeGeminiKey } from './utils/validateApiKey';
 
-function pickRandomStyles(count: number): string[] {
-    const shuffled = [...RANDOM_STYLES].sort(() => Math.random() - 0.5);
-    return shuffled.slice(0, count);
+/** Puts a deleted thing back. */
+type Restore = () => void;
+
+/** Re-inserts a deleted variant where it was, keeping variants added since. */
+function insertInOrder(variants: Record<string, Variant>, order: string[], variant: Variant): Record<string, Variant> {
+    const all: Record<string, Variant> = { ...variants, [variant.id]: variant };
+    const keys = new Set([...order, ...Object.keys(all)]);
+    return Object.fromEntries([...keys].filter(key => all[key]).map(key => [key, all[key]]));
 }
 
 interface ProjectStore extends AppState {
     // Actions
     createProject: (title?: string) => string;
-    closeProject: (id: string) => void;
+    closeProject: (id: string) => Restore | undefined;
     setActiveProject: (id: string | null) => void;
     updateProject: (id: string, updates: Partial<Project>) => void;
     renameProject: (id: string, title: string) => void;
     
     // Variant Actions
     addVariant: (projectId: string, variant: Variant) => void;
-    deleteVariant: (projectId: string, variantId: string) => void;
+    deleteVariant: (projectId: string, variantId: string) => Restore | undefined;
     renameVariant: (projectId: string, variantId: string, newName: string) => void;
     setActiveVariant: (projectId: string, variantId: string) => void;
     updateVariantStatus: (projectId: string, variantId: string, status: Variant['status'], streamedCode?: string) => void;
     setVariantError: (projectId: string, variantId: string, error: Variant['error']) => void;
     setVariantModel: (projectId: string, variantId: string, model: string) => void;
+    setPendingRequest: (projectId: string, variantId: string, request: Variant['pendingRequest']) => void;
     
     // File Actions
     updateFile: (projectId: string, variantId: string, fileName: string, content: string) => void;
     addFile: (projectId: string, variantId: string, fileName: string, language: FileAsset['language']) => void;
-    deleteFile: (projectId: string, variantId: string, fileName: string) => void;
+    deleteFile: (projectId: string, variantId: string, fileName: string) => Restore | undefined;
     renameFile: (projectId: string, variantId: string, oldName: string, newName: string) => void;
     toggleFileOpen: (projectId: string, variantId: string, fileName: string, isOpen: boolean) => void;
     setActiveFile: (projectId: string, variantId: string, fileName: string) => void;
@@ -91,26 +101,7 @@ const INITIAL_SETTINGS: GlobalSettings = {
     models: loadModels()
 };
 
-const DEFAULT_GEN_SETTINGS: GenerationSettings = {
-    model: DEFAULT_MODEL,
-    temperature: 1.0,
-    provider: 'gemini',
-    appType: 'landing_page',
-    framework: 'vanilla',
-    theme: 'dark',
-    colors: []
-};
-
-function createRandomCards(): ArtifactCardConfig[] {
-    const styles = pickRandomStyles(3);
-    return styles.map((style, i) => ({
-        id: `c${i + 1}`,
-        styleDirective: style,
-        isGenerated: false
-    }));
-}
-
-export const useProjectStore = create<ProjectStore>((set, get) => ({
+export const useProjectStore = create<ProjectStore>()(persist((set, get) => ({
     projects: {},
     activeProjectId: null,
     viewMode: 'dashboard',
@@ -146,6 +137,9 @@ export const useProjectStore = create<ProjectStore>((set, get) => ({
     },
 
     closeProject: (id) => {
+        const project = get().projects[id];
+        if (!project) return undefined;
+
         set(produce((state: AppState) => {
             delete state.projects[id];
             if (state.activeProjectId === id) {
@@ -153,6 +147,17 @@ export const useProjectStore = create<ProjectStore>((set, get) => ({
                 state.activeProjectId = remainingIds.length > 0 ? remainingIds[remainingIds.length - 1] : null;
             }
         }));
+
+        return () => {
+            // Its requests were cancelled when it was closed
+            const restored = structuredClone(project);
+            Object.values(restored.variants).forEach(v => settleVariant(v, 'cancelled'));
+            set(produce((state: AppState) => {
+                state.projects[id] = restored;
+                state.activeProjectId = id;
+                state.viewMode = 'dashboard';
+            }));
+        };
     },
 
     renameProject: (id, title) => {
@@ -228,17 +233,50 @@ export const useProjectStore = create<ProjectStore>((set, get) => ({
         }));
     },
 
+    setPendingRequest: (projectId, variantId, request) => {
+        set(produce((state: AppState) => {
+            const variant = state.projects[projectId]?.variants[variantId];
+            if (variant) variant.pendingRequest = request;
+        }));
+    },
+
     deleteVariant: (projectId, variantId) => {
+        const before = get().projects[projectId];
+        const deleted = before?.variants[variantId];
+        if (!deleted) return undefined;
+
+        const familyId = deleted.rootId || deleted.id;
         set(produce((state: AppState) => {
             const project = state.projects[projectId];
-            if (project) {
-                delete project.variants[variantId];
-                if (project.activeVariantId === variantId) {
-                    const remaining = Object.keys(project.variants);
-                    project.activeVariantId = remaining.length > 0 ? remaining[0] : null;
-                }
+            delete project.variants[variantId];
+            const newRoot = deleted.isMain ? promoteOldestFork(project.variants, variantId) : undefined;
+
+            if (project.activeVariantId === variantId) {
+                const remaining = Object.values(project.variants);
+                const relative = newRoot ?? remaining.find(v => v.id === familyId || v.rootId === familyId);
+                project.activeVariantId = (relative ?? remaining[0])?.id ?? null;
             }
         }));
+
+        return () => {
+            set(produce((state: AppState) => {
+                const project = state.projects[projectId];
+                if (!project) return;
+
+                // Undo the re-rooting of the forks
+                Object.values(project.variants).forEach(v => {
+                    const old = before.variants[v.id];
+                    if (!old || (old.rootId !== variantId && old.parentId !== variantId)) return;
+                    v.isMain = old.isMain;
+                    v.rootId = old.rootId;
+                    v.parentId = old.parentId;
+                });
+
+                const restored = settleVariant(structuredClone(deleted), 'cancelled');
+                project.variants = insertInOrder(project.variants, Object.keys(before.variants), restored);
+                if (before.activeVariantId === variantId) project.activeVariantId = variantId;
+            }));
+        };
     },
 
     renameVariant: (projectId, variantId, newName) => {
@@ -292,16 +330,28 @@ export const useProjectStore = create<ProjectStore>((set, get) => ({
     },
 
     deleteFile: (projectId, variantId, fileName) => {
-         set(produce((state: AppState) => {
-            const variant = state.projects[projectId]?.variants[variantId];
-            if (variant) {
-                variant.currentFiles = variant.currentFiles.filter(f => f.name !== fileName);
-                if (variant.activeFileName === fileName) {
-                    const nextFile = variant.currentFiles.find(f => f.isOpen);
-                    variant.activeFileName = nextFile ? nextFile.name : undefined;
-                }
+        const before = get().projects[projectId]?.variants[variantId];
+        const index = before?.currentFiles.findIndex(f => f.name === fileName) ?? -1;
+        if (!before || index < 0) return undefined;
+
+        set(produce((state: AppState) => {
+            const variant = state.projects[projectId].variants[variantId];
+            variant.currentFiles.splice(index, 1);
+            if (variant.activeFileName === fileName) {
+                const nextFile = variant.currentFiles.find(f => f.isOpen);
+                variant.activeFileName = nextFile ? nextFile.name : undefined;
             }
         }));
+
+        return () => {
+            set(produce((state: AppState) => {
+                const variant = state.projects[projectId]?.variants[variantId];
+                // A new file with the same name is not overwritten
+                if (!variant || variant.currentFiles.some(f => f.name === fileName)) return;
+                variant.currentFiles.splice(index, 0, { ...before.currentFiles[index] });
+                if (before.activeFileName === fileName) variant.activeFileName = fileName;
+            }));
+        };
     },
 
     renameFile: (projectId, variantId, oldName, newName) => {
@@ -371,6 +421,7 @@ export const useProjectStore = create<ProjectStore>((set, get) => ({
 
                 variant.history.push(snapshot);
                 variant.historyIndex = variant.history.length - 1;
+                capHistory(variant);
             }
         }));
     },
@@ -467,24 +518,9 @@ export const useProjectStore = create<ProjectStore>((set, get) => ({
         }));
     },
 
+    // The project comes validated, with IDs of its own
     importProject: (project) => {
         set(produce((state: AppState) => {
-            // Ensure ID is unique or overwrite? Let's overwrite if exists, or just add.
-            // If we import a project with same ID, it might be an update.
-            const migrate = (settings?: GenerationSettings) => {
-                if (settings?.model) settings.model = migrateModelId(settings.model);
-            };
-            migrate(project.globalSettings);
-            Object.values(project.variants).forEach(v => {
-                migrate(v.settings);
-                // A request that was running at export time is not running here
-                if (v.status === 'generating' || v.status === 'streaming') {
-                    v.status = v.currentFiles.length ? 'idle' : 'error';
-                    if (v.status === 'error') v.error = { kind: 'cancelled', message: 'Generation cancelled.' };
-                }
-            });
-            project.cardConfigs?.forEach(c => migrate(c.settings as GenerationSettings | undefined));
-
             state.projects[project.id] = project;
             state.activeProjectId = project.id;
             state.viewMode = 'dashboard';
@@ -502,4 +538,28 @@ export const useProjectStore = create<ProjectStore>((set, get) => ({
             state.editorMode = mode;
         }));
     }
+}), {
+    name: STORAGE_NAME,
+    version: 1,
+    storage: projectStorage,
+    // Settings hold the API key and are never part of the saved data
+    partialize: ({ projects, activeProjectId }): SavedState => ({ projects, activeProjectId }),
+    // Version 1 is the first one saved. Later changes to the shape are converted here.
+    migrate: saved => saved as SavedState,
+    merge: (saved, current) => {
+        if (!saved) return current;
+        const { projects, activeProjectId } = saved as SavedState;
+        Object.values(projects).forEach(project => Object.values(project.variants).forEach(variant => {
+            settleVariant(variant, 'interrupted');
+            capHistory(variant);
+        }));
+        return {
+            ...current,
+            projects,
+            activeProjectId: activeProjectId && projects[activeProjectId]
+                ? activeProjectId
+                : Object.keys(projects).pop() ?? null
+        };
+    },
+    onRehydrateStorage: () => (_state, error) => finishLoading(error)
 }));

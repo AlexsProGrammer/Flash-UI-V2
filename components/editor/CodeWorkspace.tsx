@@ -7,13 +7,15 @@ import React, { useState, useEffect } from 'react';
 import Editor from "@monaco-editor/react";
 import { useProjectStore } from '../../store';
 import { 
-    FileCode, FileType, Play, Check, Copy, X, FolderOpen, Save
+    FileCode, FileType, Play, Check, Copy, X, FolderOpen, Save, Loader2, AlertTriangle
 } from 'lucide-react';
 import { cn } from '../../utils';
+import { useStorageStatus } from '../../lib/storage';
 import { showSuccess } from '../../utils/toastNotifications';
 
 export const CodeWorkspace = () => {
     const { projects, activeProjectId, updateFile, toggleFileOpen, setActiveFile, setEditorMode, saveCheckpoint } = useProjectStore();
+    const saveState = useStorageStatus(s => s.save);
     
     const project = activeProjectId ? projects[activeProjectId] : null;
     const variant = project?.activeVariantId ? project.variants[project.activeVariantId] : null;
@@ -134,8 +136,9 @@ export const CodeWorkspace = () => {
             {/* Footer Status */}
             <div className="h-8 border-t border-white/10 flex items-center justify-between px-3 text-[10px] text-white/30">
                 <div className="flex items-center gap-2">
-                    <Check size={12} className="text-green-500" />
-                    <span>Saved locally</span>
+                    {saveState === 'saved' && <><Check size={12} className="text-green-500" /><span>Saved locally</span></>}
+                    {saveState === 'saving' && <><Loader2 size={12} className="animate-spin" /><span>Saving...</span></>}
+                    {saveState === 'failed' && <><AlertTriangle size={12} className="text-red-400" /><span className="text-red-400">Not saved</span></>}
                 </div>
                 <div className="flex items-center gap-3">
                     <button onClick={handleSave} className="hover:text-white flex items-center gap-1">

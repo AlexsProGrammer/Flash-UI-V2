@@ -30,6 +30,7 @@ This project is an enhanced evolution of the original **Flash UI** by **[@ammaar
 - **AI-Powered Modifications** — Iterate on designs with natural language instructions
 - **Visual Annotations** — Mark up previews while you describe a change (only the text is sent to the AI for now)
 - **Project Management** — Multiple projects with tabbed navigation
+- **Automatic Saving** — Projects are stored in your browser, and deleting can be undone
 - **Version History** — Undo/redo with named checkpoints per variant
 - **Export Options** — Download as ZIP, export project as JSON, or copy code
 - **Image References** — Upload screenshots to guide generation

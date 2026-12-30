@@ -49,6 +49,20 @@ export interface HistoryStep {
   thumbnail?: string;
 }
 
+/** The last AI request of a variant, saved so that Retry still works after a reload. */
+export type PendingRequest =
+  | { kind: 'generate'; images?: string[] }
+  | {
+      kind: 'modify';
+      message: string;
+      description: string;
+      instruction: string;
+      /** Whose files are changed */
+      source: 'current' | 'parent';
+      styleDirective?: string;
+      images?: string[];
+    };
+
 // A specific version/design (Unified "Design" and "Variant")
 export interface Variant {
   id: string;
@@ -65,6 +79,7 @@ export interface Variant {
   status: 'idle' | 'generating' | 'error' | 'streaming';
   /** Why the last request failed. Cleared when a new one starts. */
   error?: { kind: AiErrorKind; message: string };
+  pendingRequest?: PendingRequest;
   isMain: boolean;
   // For the streaming effect in ArtifactCard
   streamedCode?: string; 

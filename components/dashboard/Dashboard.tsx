@@ -15,7 +15,7 @@ import { showSuccess } from '../../utils/toastNotifications';
 import { requireApiKey, startNewVariant } from '../../lib/ai/jobs';
 import { useAttachedImages } from '../useAttachedImages';
 import { RANDOM_STYLES } from '../../constants';
-import { downloadProjectAsZip, exportProjectAsJson, importProjectFromJson } from '../../lib/export';
+import { downloadProjectAsZip, exportProjectAsJson } from '../../lib/export';
 
 export const Dashboard = () => {
     const { 

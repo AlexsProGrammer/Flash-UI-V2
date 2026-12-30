@@ -9,6 +9,7 @@ import { useProjectStore } from '../store';
 import { Variant } from '../types';
 import { canRetry, retryVariant } from '../lib/ai/jobs';
 import { cn } from '../utils';
+import { showUndo } from '../utils/toastNotifications';
 
 interface VariantErrorProps {
     projectId: string;
@@ -70,7 +71,10 @@ export const VariantError = ({ projectId, variant, banner }: VariantErrorProps) 
                 {banner ? (
                     <button className={BUTTON} onClick={() => setVariantError(projectId, variant.id, undefined)}>Dismiss</button>
                 ) : (
-                    <button className={BUTTON} onClick={() => deleteVariant(projectId, variant.id)}>Remove</button>
+                    <button className={BUTTON} onClick={() => {
+                        const undo = deleteVariant(projectId, variant.id);
+                        if (undo) showUndo('Design removed', undo);
+                    }}>Remove</button>
                 )}
             </div>
         </div>

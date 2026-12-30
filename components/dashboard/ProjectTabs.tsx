@@ -8,6 +8,7 @@ import { useProjectStore } from '../../store';
 import { PlusIcon, XIcon, LayoutIcon, Settings, Edit2, Github, Twitter } from 'lucide-react';
 import { cn } from '../../utils';
 import { Project } from '../../types';
+import { showUndo } from '../../utils/toastNotifications';
 
 export const ProjectTabs = () => {
     const { projects, activeProjectId, createProject, setActiveProject, closeProject, toggleSettingsModal, renameProject } = useProjectStore();
@@ -93,7 +94,8 @@ export const ProjectTabs = () => {
                                         className="hover:bg-white/20 p-1 rounded text-white/60 hover:text-white transition-colors"
                                         onClick={(e) => {
                                             e.stopPropagation();
-                                            closeProject(project.id);
+                                            const undo = closeProject(project.id);
+                                            if (undo) showUndo(`Closed "${project.title || 'Untitled'}"`, undo);
                                         }}
                                         title="Close Project"
                                     >

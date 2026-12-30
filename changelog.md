@@ -3,6 +3,27 @@
 
 All notable changes to the FlashUI project will be documented in this file.
 
+## [0.0.9] - 2026-12-30
+### Added
+- Projects, designs and their history are saved automatically in your browser and are back after a reload. Your API key is not part of the saved data.
+- **Undo** after closing a project or deleting a design or file.
+- A design that was still being generated during a reload shows "Interrupted", with **Retry**.
+- A warning when the app is open in a second tab, and a message when saving fails.
+- If the app crashes, a screen with **Reload** and **Export my projects**. The backup file can be imported again.
+
+### Changed
+- Designs and files are deleted without a confirmation dialog.
+- The code editor shows whether your changes are saving, saved or not saved.
+- Each design keeps its last 50 history steps.
+- Imported projects are checked first, limited to 50 MB, and always added as new projects. A rejected file says what is wrong.
+- ZIP exports number their folders, such as `01-swiss-grid`.
+
+### Fixed
+- Deleting an original design no longer hides its forks.
+- Designs with the same name no longer overwrite each other in a ZIP export.
+- File names can no longer point outside the ZIP folder.
+- A bad import file or broken saved colors no longer blank the app.
+
 ## [0.0.8] - 2026-12-30
 ### Added
 - Failed designs now say why (rejected key, rate limit, overload, unavailable model, cut-off reply, declined request, incomplete reply or no connection), with buttons to **Retry**, **Remove**, **Open settings**, **Change model** or **Try a simpler version**.

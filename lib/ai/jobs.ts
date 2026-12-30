@@ -6,7 +6,7 @@
 */
 
 import { useProjectStore } from '../../store';
-import { FileAsset, GenerationSettings, Project, Variant } from '../../types';
+import { FileAsset, GenerationSettings, PendingRequest, Project, Variant } from '../../types';
 import { generateId } from '../../utils';
 import { showError, showInfo, showSuccess } from '../../utils/toastNotifications';
 import { AiError, toAiError } from './errors';
@@ -44,6 +44,8 @@ interface Task {
     message: string;
     /** Name of the history step */
     description: string;
+    /** Saved with the variant, so the task can be rebuilt after a reload */
+    request: PendingRequest;
     run: (context: {
         apiKey: string;
         variant: Variant;
@@ -139,6 +141,7 @@ async function withRetry<T>(request: () => Promise<T>, signal: AbortSignal, onRe
 function finish(projectId: string, variantId: string, files: FileAsset[], description: string) {
     store().setFiles(projectId, variantId, files);
     store().updateVariantStatus(projectId, variantId, 'idle');
+    store().setPendingRequest(projectId, variantId, undefined);
     store().saveCheckpoint(projectId, variantId, description);
 }
 
@@ -151,6 +154,7 @@ async function execute(projectId: string, variantId: string, task: Task, simpler
     const { signal } = controller;
     running.set(key, { projectId, variantId, controller });
     tasks.set(key, task);
+    store().setPendingRequest(projectId, variantId, task.request);
 
     const progress = (text: string) => store().updateVariantStatus(projectId, variantId, 'generating', text);
     progress('// Waiting for a free slot...');
@@ -202,7 +206,10 @@ export function cancelVariant(projectId: string, variantId: string) {
 
     const variant = findVariant(projectId, variantId);
     if (!variant) return;
-    if (variant.currentFiles.length > 0) store().updateVariantStatus(projectId, variantId, 'idle');
+    if (variant.currentFiles.length > 0) {
+        store().updateVariantStatus(projectId, variantId, 'idle');
+        store().setPendingRequest(projectId, variantId, undefined);
+    }
     else store().setVariantError(projectId, variantId, { kind: 'cancelled', message: new AiError('cancelled').message });
 }
 
@@ -224,6 +231,7 @@ function generationTask(project: Project, styleDirective: string, images?: strin
     return {
         message: '// Connecting to AI Service...',
         description: 'Initial Generation',
+        request: { kind: 'generate', images },
         run: ({ apiKey, variant, signal, simpler }) => {
             const prompt = buildPrompt(project, styleDirective, variant.settings);
             return aiService.generateCode(
@@ -238,11 +246,13 @@ function generationTask(project: Project, styleDirective: string, images?: strin
 
 /** Changes the files returned by `source` as instructed. */
 function modificationTask(
-    { message, description, instruction, source, styleDirective, images }: {
+    { message, description, instruction, source, from, styleDirective, images }: {
         message: string;
         description: string;
         instruction: string;
         source: (variant: Variant) => FileAsset[];
+        /** Where `source` reads from, to rebuild it after a reload */
+        from: 'current' | 'parent';
         styleDirective?: string;
         images?: string[];
     }
@@ -250,6 +260,7 @@ function modificationTask(
     return {
         message,
         description,
+        request: { kind: 'modify', message, description, instruction, source: from, styleDirective, images },
         run: ({ apiKey, variant, signal, simpler }) => aiService.modifyCode(
             source(variant),
             simpler ? `${instruction}\n${SIMPLER_NOTE}` : instruction,
@@ -260,15 +271,31 @@ function modificationTask(
     };
 }
 
-/** What Retry runs. After a reload or import only a design without files can be generated again. */
+/** What Retry runs. After a reload or import it is rebuilt from the saved request. */
 function retryTask(projectId: string, variantId: string): Task | undefined {
     const stored = tasks.get(jobKey(projectId, variantId));
     if (stored) return stored;
 
     const project = store().projects[projectId];
     const variant = findVariant(projectId, variantId);
-    if (!project || !variant || variant.currentFiles.length > 0) return undefined;
-    return generationTask(project, variant.styleDirective || variant.name);
+    if (!project || !variant) return undefined;
+
+    const request = variant.pendingRequest;
+    if (request?.kind === 'modify') {
+        const { source: from, kind, ...options } = request;
+        const files = from === 'current'
+            ? variant.currentFiles
+            : findVariant(projectId, variant.parentId ?? '')?.currentFiles;
+        if (!files?.length) return undefined;
+        return modificationTask({
+            ...options,
+            from,
+            source: from === 'current' ? current => current.currentFiles : () => structuredClone(files)
+        });
+    }
+    // Only a design without files is generated from scratch
+    if (variant.currentFiles.length > 0) return undefined;
+    return generationTask(project, variant.styleDirective || variant.name, request?.images);
 }
 
 export const canRetry = (projectId: string, variantId: string): boolean => !!retryTask(projectId, variantId);
@@ -361,6 +388,7 @@ export async function startRevision(
         description: `Feedback: ${instruction}`,
         instruction,
         source: current => current.currentFiles,
+        from: 'current',
         images
     }));
     report([outcome]);
@@ -399,6 +427,7 @@ export async function startDerivedVariant(projectId: string, sourceId: string, o
                 message: '// Forking and Modifying...',
                 description: `Fork with: ${instruction}`,
                 instruction,
+                from: 'parent',
                 source: () => files
             });
             break;
@@ -413,6 +442,7 @@ export async function startDerivedVariant(projectId: string, sourceId: string, o
                 description: `Random Mix: ${options.styleDirective}`,
                 instruction: RESTYLE_INSTRUCTION,
                 styleDirective: options.styleDirective,
+                from: 'parent',
                 source: () => files
             });
             break;
@@ -425,6 +455,7 @@ export async function startDerivedVariant(projectId: string, sourceId: string, o
                 message: '// Constructing Full Application Architecture...',
                 description: 'Full Build Generation',
                 instruction: FULL_BUILD_INSTRUCTION,
+                from: 'parent',
                 source: () => files
             });
             break;
