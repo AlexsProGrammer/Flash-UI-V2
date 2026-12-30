@@ -12,9 +12,12 @@ import {
 import { cn } from '../../utils';
 import { useStorageStatus } from '../../lib/storage';
 import { showSuccess } from '../../utils/toastNotifications';
+import { languageOf } from '../../lib/ai/fileStream';
+import { HistoryControls } from './HistoryControls';
+import { runShortcut } from './useEditorShortcuts';
 
 export const CodeWorkspace = () => {
-    const { projects, activeProjectId, updateFile, toggleFileOpen, setActiveFile, setEditorMode, saveCheckpoint } = useProjectStore();
+    const { projects, activeProjectId, updateFile, toggleFileOpen, setActiveFile, editorMode } = useProjectStore();
     const saveState = useStorageStatus(s => s.save);
     
     const project = activeProjectId ? projects[activeProjectId] : null;
@@ -47,14 +50,6 @@ export const CodeWorkspace = () => {
         }
     };
 
-    const handleSave = () => {
-        if (project && variant) {
-             saveCheckpoint(project.id, variant.id, "Manual Save");
-             // Force refresh preview by toggling editor mode briefly or relying on state update
-             showSuccess("Saved & Snapshot created");
-        }
-    };
-
     const handleCloseTab = (e: React.MouseEvent, fileName: string) => {
         e.stopPropagation();
         if (project && variant) {
@@ -84,7 +79,8 @@ export const CodeWorkspace = () => {
     return (
         <div className="flex flex-col h-full bg-[#09090b]">
             {/* Tabs */}
-            <div className="flex items-center h-12 border-b border-white/10 bg-[#09090b] px-2 overflow-x-auto no-scrollbar">
+            <div className="flex items-center h-12 border-b border-white/10 bg-[#09090b] px-2 shrink-0">
+            <div className="flex-1 min-w-0 flex items-center overflow-x-auto no-scrollbar">
                 {openFiles.map(file => (
                     <button 
                         key={file.name}
@@ -105,6 +101,9 @@ export const CodeWorkspace = () => {
                     </button>
                 ))}
             </div>
+            {/* Otherwise the preview toolbar has these */}
+            {editorMode === 'code' && <HistoryControls projectId={project!.id} variant={variant} />}
+            </div>
 
             {/* Editor Container */}
             <div className="flex-1 relative">
@@ -112,8 +111,8 @@ export const CodeWorkspace = () => {
                     <Editor
                         height="100%"
                         theme="vs-dark"
-                        path={currentFile.name} // path prop helps monaco with intellisense context
-                        language={currentFile.language}
+                        path={`${variant.id}/${currentFile.name}`} // One model per file of each design
+                        language={languageOf(currentFile.name)}
                         value={currentFile.content}
                         onChange={handleEditorChange}
                         options={{
@@ -141,8 +140,8 @@ export const CodeWorkspace = () => {
                     {saveState === 'failed' && <><AlertTriangle size={12} className="text-red-400" /><span className="text-red-400">Not saved</span></>}
                 </div>
                 <div className="flex items-center gap-3">
-                    <button onClick={handleSave} className="hover:text-white flex items-center gap-1">
-                        <Save size={10} /> Save & Snapshot
+                    <button onClick={() => runShortcut('save')} title="Ctrl+S" className="hover:text-white flex items-center gap-1">
+                        <Save size={10} /> Save Step
                     </button>
                     <button onClick={handleCopy} className="hover:text-white flex items-center gap-1">
                         <Copy size={10} /> Copy Code

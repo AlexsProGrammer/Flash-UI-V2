@@ -7,7 +7,8 @@
 
 import { APP_TYPE_LABELS, MAX_BRAND_COLORS } from '../../constants';
 import { describeStyle } from '../../data/styles';
-import { Boldness, GenerationSettings, Project, StyleSpec } from '../../types';
+import { Annotation, Boldness, GenerationSettings, Project, Rect, StyleSpec } from '../../types';
+import type { PageElement } from '../preview/bridge';
 
 /** What the user asked for. Only choices they made are listed. */
 export function buildBrief(
@@ -177,21 +178,53 @@ export interface EditContext {
     brief: string;
     style?: string;
     spec?: StyleSpec;
-    /** The request carries annotated screenshots */
-    annotated?: boolean;
 }
 
-export function editSystemPrompt({ brief, style, spec, annotated }: EditContext): string {
+export function editSystemPrompt({ brief, style, spec }: EditContext): string {
     return [
         `You are the designer who made this page. Change only what the instruction asks for.
 Keep the existing style, fonts, colours, spacing and copy everywhere else.
 New elements must look like they were always part of this design.`,
-        annotated && 'The attached screenshots show the page with annotations. Pay close attention to the markup.',
         style && `STYLE: ${style}`,
         spec && formatSpec(spec),
         brief,
         OUTPUT_RULES
     ].filter(Boolean).join('\n');
+}
+
+// --- Annotations ---
+
+const COLOR_NAMES: Record<string, string> = {
+    '#ef4444': 'Red', '#22c55e': 'Green', '#3b82f6': 'Blue', '#ffffff': 'White'
+};
+
+function formatElement({ tag, classes, text }: PageElement): string {
+    return `<${tag}${classes ? ` class="${classes}"` : ''}>${text ? ` "${text}"` : ''}`;
+}
+
+/** The instruction for a change that was marked on the preview. */
+export function annotationPrompt(
+    view: { width: number; height: number },
+    marks: { shape: Annotation; area: Rect; elements: PageElement[] }[],
+    instruction: string
+): string {
+    const lines = marks.map(({ shape, area, elements }, i) => {
+        const color = COLOR_NAMES[shape.color] ?? shape.color;
+        const position = `at x ${Math.round(area.x)}, y ${Math.round(area.y)}`;
+        const found = elements.map(formatElement).join(', ');
+        if (shape.type === 'text') {
+            return `${i + 1}. Note "${shape.content}" ${found ? `next to ${found} ` : ''}(${position})`;
+        }
+        const name = `${color} ${shape.type === 'rect' ? 'rectangle' : 'drawing'}`;
+        const size = `${Math.round(area.w)} x ${Math.round(area.h)} px`;
+        return `${i + 1}. ${name} ${found ? `around ${found} ` : ''}(${position}, ${size})`;
+    });
+
+    return [
+        `The user marked these places on a ${view.width} x ${view.height} px view:`,
+        ...lines,
+        `Instruction: ${instruction || 'Do what the notes say.'}`
+    ].join('\n');
 }
 
 export const FULL_BUILD_INSTRUCTION = 'Complete the page with the sections, states and responsive behaviour that the brief needs, in the same style.';

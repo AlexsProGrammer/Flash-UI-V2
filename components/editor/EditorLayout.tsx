@@ -10,6 +10,7 @@ import { CodeWorkspace } from './CodeWorkspace';
 import { PanelLeftClose, PanelLeftOpen } from 'lucide-react';
 import { cn } from '../../utils';
 import { useProjectStore } from '../../store';
+import { useEditorShortcuts } from './useEditorShortcuts';
 
 export const EditorLayout = () => {
     const [leftOpen, setLeftOpen] = useState(true);
@@ -19,6 +20,7 @@ export const EditorLayout = () => {
     const project = activeProjectId ? projects[activeProjectId] : null;
 
     const isResizingLeft = useRef(false);
+    useEditorShortcuts();
 
     useEffect(() => {
         const savedLeft = localStorage.getItem('flashui_left_width');
@@ -80,14 +82,18 @@ export const EditorLayout = () => {
             {/* Main Content Area */}
             <div className="flex-1 min-w-0 h-full flex flex-col relative z-0">
                 <div className="flex-1 relative overflow-hidden">
-                    {/* Preview Stage */}
-                    <div className={cn("absolute inset-0 w-full h-full", editorMode === 'preview' ? "z-10 visible" : "z-0 invisible")}>
+                    {/* Preview Stage. Always mounted, so the page keeps its state */}
+                    <div className={cn(
+                        "absolute inset-y-0 left-0 h-full",
+                        editorMode === 'split' ? "w-1/2 border-r border-white/10" : "w-full",
+                        editorMode === 'code' ? "z-0 invisible" : "z-10 visible"
+                    )}>
                          <PreviewStage />
                     </div>
                     
                     {/* Code Workspace */}
-                    {editorMode === 'code' && (
-                        <div className="absolute inset-0 w-full h-full z-10 bg-[#09090b]">
+                    {editorMode !== 'preview' && (
+                        <div className={cn("absolute inset-y-0 right-0 h-full bg-[#09090b]", editorMode === 'split' ? "w-1/2" : "w-full z-10")}>
                             <CodeWorkspace />
                         </div>
                     )}

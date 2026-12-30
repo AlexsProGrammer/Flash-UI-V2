@@ -3,6 +3,29 @@
 
 All notable changes to the FlashUI project will be documented in this file.
 
+## [0.0.13] - 2026-12-30
+### Added
+- Undo and redo buttons in the editor, with `Ctrl/Cmd+Z` and `Ctrl/Cmd+Shift+Z`. The code editor and text fields keep their own undo.
+- A **History** tab with the name and time of every step, and **Restore**. Restoring adds a new step, so nothing is lost.
+- **Hold to compare** shows the previous version.
+- A **Split** view with code and preview side by side. The chosen view is remembered.
+- You can scroll while drawing, and marks stay with the content they were drawn on.
+
+### Changed
+- Annotations are sent as a description of each mark and the elements under it, instead of a screenshot. A text note can be sent without any other text.
+- Drawings and text are kept until the change succeeds.
+- Changes made by hand become a step 2 seconds after the last one, and are saved as a step before an undo or an AI change.
+- `Ctrl/Cmd+S` saves a step and no longer opens the browser's save dialog.
+- The light/dark switch is only shown for pages with a `.dark` style.
+
+### Fixed
+- **Annotate & Edit** sends the change. It used to hang without a message.
+- A new file gets a valid editor language from its extension, and a name that already exists is rejected.
+- The code editor no longer mixes up the undo history of same-named files from different designs.
+
+### Removed
+- The "Generate Dark Mode" button, which did nothing.
+
 ## [0.0.12] - 2026-12-30
 ### Added
 - The reply is streamed, so you see the code while it is written. The page appears as soon as its HTML and styles are complete.

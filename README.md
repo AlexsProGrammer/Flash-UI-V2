@@ -28,10 +28,11 @@ This project is an enhanced evolution of the original **Flash UI** by **[@ammaar
 - **Sandboxed Previews** — Generated pages run isolated from the app and cannot read your API key
 - **Live Code Editor** — Built-in Monaco editor for real-time HTML/CSS/JS editing
 - **AI-Powered Modifications** — Iterate on designs with natural language instructions
-- **Visual Annotations** — Mark up previews while you describe a change (only the text is sent to the AI for now)
+- **Visual Annotations** — Draw on the preview or add notes, and the AI is told which elements you marked
 - **Project Management** — Multiple projects with tabbed navigation
 - **Automatic Saving** — Projects are stored in your browser, and deleting can be undone
-- **Version History** — Undo/redo with named checkpoints per variant
+- **Version History** — Undo/redo, restore any earlier step and compare with the previous version
+- **Split View** — Code and preview side by side
 - **Export Options** — Download as ZIP, export project as JSON, or copy code
 - **Image References** — Upload screenshots to guide generation
 - **Full Build Mode** — Expand designs into production-ready, responsive pages

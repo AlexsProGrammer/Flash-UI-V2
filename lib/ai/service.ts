@@ -357,7 +357,7 @@ export class AiService {
         model: this.resolveModel(settings),
         contents: contents,
         config: {
-            systemInstruction: editSystemPrompt({ ...edit, annotated: !!images?.length }),
+            systemInstruction: editSystemPrompt(edit),
             abortSignal: signal
         }
     }, request);

@@ -3,22 +3,50 @@
  * SPDX-License-Identifier: Apache-2.0
 */
 
-import React, { useState, useMemo, useRef, useEffect, useLayoutEffect } from 'react';
+import React, { useState, useMemo, useRef, useEffect, useLayoutEffect, useCallback } from 'react';
 import { useProjectStore } from '../../store';
 import { 
-    Monitor, Smartphone, Tablet, RotateCw, Moon, Sun, Maximize2, X, Zap, RefreshCw,
+    Monitor, Smartphone, Tablet, Moon, Sun, Maximize2, X, RefreshCw, History,
     Pencil, MousePointer2, Square, Type, Undo2, Eraser, Send, GripVertical, Plus, AlertTriangle
 } from 'lucide-react';
 import { cn } from '../../utils';
 import { buildPreview } from '../../lib/preview/buildPreview';
-import { usePreviewMessages } from '../../lib/preview/bridge';
+import { describeArea, sendToPreview, usePreviewMessages } from '../../lib/preview/bridge';
+import { annotationPrompt } from '../../lib/ai/prompts';
+import { previousStep } from '../../lib/history';
+import { Annotation, FileAsset, Point, Rect } from '../../types';
 import { showInfo } from '../../utils/toastNotifications';
-import { Annotator, AnnotatorRef, AnnotationTool } from './Annotator';
+import { Annotator, AnnotationTool } from './Annotator';
+import { HistoryControls } from './HistoryControls';
+import { runShortcut } from './useEditorShortcuts';
 import { requireApiKey, startRevision } from '../../lib/ai/jobs';
 import { VariantError } from '../VariantError';
 import { GenerationProgress } from '../GenerationProgress';
 
 type DeviceMode = 'desktop' | 'tablet' | 'mobile';
+
+const NO_SHAPES: Annotation[] = [];
+const TOP: Point = { x: 0, y: 0 };
+
+/** The part of the page that a shape covers. A note is a small spot. */
+function areaOf(shape: Annotation): Rect {
+    if (shape.type === 'rect') return shape.rect;
+    if (shape.type === 'text') return { x: shape.at.x - 4, y: shape.at.y - 4, w: 8, h: 8 };
+    const xs = shape.points.map(p => p.x);
+    const ys = shape.points.map(p => p.y);
+    const x = Math.min(...xs), y = Math.min(...ys);
+    return { x, y, w: Math.max(...xs) - x, h: Math.max(...ys) - y };
+}
+
+/** Whether the page styles a `.dark` class, so that switching it on does something. */
+function hasDarkStyle(files: FileAsset[]): boolean {
+    return files.some(file => {
+        const css = file.name.endsWith('.css') ? file.content
+            : file.name.endsWith('.html') ? (file.content.match(/<style[\s\S]*?<\/style>/gi) ?? []).join('')
+            : '';
+        return /\.dark(?![\w-])/.test(css);
+    });
+}
 
 export const PreviewStage = () => {
     const { projects, activeProjectId } = useProjectStore();
@@ -34,8 +62,10 @@ export const PreviewStage = () => {
     const [isAnnotating, setIsAnnotating] = useState(false);
     const [activeTool, setActiveTool] = useState<AnnotationTool>('cursor');
     const [brushColor, setBrushColor] = useState('#ef4444'); // Default red
-    const [chatInput, setChatInput] = useState("");
-    const annotatorRef = useRef<AnnotatorRef>(null);
+    const [scroll, setScroll] = useState<Point>(TOP);
+    const [comparing, setComparing] = useState(false);
+    const sendingRef = useRef(false);
+    const compareRef = useRef<HTMLIFrameElement>(null);
 
     // Toolbar Dragging State
     const [toolbarPosition, setToolbarPosition] = useState({ x: 0, y: 0 });
@@ -48,22 +78,39 @@ export const PreviewStage = () => {
     const project = activeProjectId ? projects[activeProjectId] : null;
     const variant = project?.activeVariantId ? project.variants[project.activeVariantId] : null;
     
+    // Kept in the store, so they are still there after a failed request
+    const draft = useProjectStore(state => variant ? state.drafts[variant.id] : undefined);
+    const { updateDraft, clearDraft } = useProjectStore.getState();
+    const shapes = draft?.shapes ?? NO_SHAPES;
+    const chatInput = draft?.text ?? '';
+    const variantId = variant?.id;
+    const changeDraft = useCallback((change: Parameters<typeof updateDraft>[1]) => {
+        if (variantId) updateDraft(variantId, change);
+    }, [variantId, updateDraft]);
+
     // Status Check
     const isGenerating = variant?.status === 'generating' || variant?.status === 'streaming';
-
-    // Check if variant likely supports dark mode (naive check for simplicity)
-    const hasDarkModeSupport = useMemo(() => {
-        return !!variant?.currentFiles.some(f => f.name.endsWith('.css') &&
-            (f.content.includes('@media (prefers-color-scheme: dark)') || f.content.includes('.dark')));
-    }, [variant]);
 
     // While a request runs, the page it has written so far is shown
     const streamed = useProjectStore(state => variant ? state.streams[variant.id]?.preview : undefined);
     const files = (isGenerating && streamed) || variant?.currentFiles;
 
+    const canToggleDark = useMemo(() => hasDarkStyle(files ?? []), [files]);
+    const dark = darkMode && canToggleDark;
+
+    // In the split view, typing would otherwise reload the page on every key press
+    const editorMode = useProjectStore(state => state.editorMode);
+    const shownFiles = useDebounced(files, editorMode === 'split' ? 400 : 0, variantId);
+
     const srcDoc = useMemo(
-        () => buildPreview(files ?? [], { dark: darkMode }),
-        [files, darkMode]
+        () => buildPreview(shownFiles ?? [], { dark }),
+        [shownFiles, dark]
+    );
+
+    const previous = variant && !isGenerating ? previousStep(variant) : undefined;
+    const compareDoc = useMemo(
+        () => comparing && previous ? buildPreview(previous.files, { dark }) : '',
+        [comparing, previous?.id, dark]
     );
 
     // A cut-off reply can leave files but no page
@@ -74,7 +121,10 @@ export const PreviewStage = () => {
 
     usePreviewMessages(iframeRef, (message) => {
         if (message.type === 'error') setScriptError(message.message);
-        else showInfo('Links don\'t open in the preview', message.href, 'preview-link');
+        else if (message.type === 'link') showInfo('Links don\'t open in the preview', message.href, 'preview-link');
+        else if (message.type === 'scroll') setScroll({ x: message.x, y: message.y });
+        // Only keys the user pressed in the preview, not messages the page makes up
+        else if (message.type === 'shortcut' && document.activeElement === iframeRef.current) runShortcut(message.action);
     });
 
     const getDimensions = () => {
@@ -167,10 +217,6 @@ export const PreviewStage = () => {
     };
 
 
-    const handleGenerateTheme = () => {
-        showInfo("ℹ AI generation for theme variant coming in V3...");
-    };
-
     const handleReload = () => {
         setRefreshKey(prev => prev + 1);
     };
@@ -182,22 +228,34 @@ export const PreviewStage = () => {
     };
 
     const handleSendFeedback = async () => {
-        if (!project || !variant) return;
-        const prompt = chatInput.trim();
-        if (!prompt) return;
+        const frame = iframeRef.current;
+        if (!project || !variant || !frame || sendingRef.current) return;
 
+        const text = chatInput.trim();
+        const notes = shapes.flatMap(s => s.type === 'text' ? [s.content] : []);
+        if (!text && notes.length === 0) {
+            if (shapes.length > 0) showInfo('Write what should change, or add a text note.', undefined, 'annotate-hint');
+            return;
+        }
         if (!requireApiKey()) return;
 
-        const imageData = await annotatorRef.current?.capture();
-
-        setIsAnnotating(false);
-        setChatInput("");
-        annotatorRef.current?.clear();
-
-        await startRevision(project.id, variant.id, {
-            instruction: prompt,
-            images: imageData ? [imageData] : undefined
-        });
+        sendingRef.current = true;
+        try {
+            const view = { width: frame.clientWidth, height: frame.clientHeight };
+            const marks = await Promise.all(shapes.map(async shape => {
+                const area = areaOf(shape);
+                return { shape, area, elements: await describeArea(frame, area) };
+            }));
+            const request = startRevision(project.id, variant.id, {
+                instruction: marks.length > 0 ? annotationPrompt(view, marks, text) : text,
+                description: `Feedback: ${text || notes.join('; ')}`
+            });
+            sendingRef.current = false;
+            // A failed request keeps the drawings and the text, to send them again
+            if (await request) setIsAnnotating(false);
+        } finally {
+            sendingRef.current = false;
+        }
     };
 
     return (
@@ -211,6 +269,28 @@ export const PreviewStage = () => {
                 </div>
 
                 <div className="flex items-center gap-2">
+                    {project && variant && (
+                        <>
+                            <HistoryControls projectId={project.id} variant={variant} />
+                            <button
+                                onPointerDown={() => setComparing(true)}
+                                onPointerUp={() => setComparing(false)}
+                                onPointerLeave={() => setComparing(false)}
+                                onPointerCancel={() => setComparing(false)}
+                                onKeyDown={e => { if (e.key === ' ' || e.key === 'Enter') setComparing(true); }}
+                                onKeyUp={() => setComparing(false)}
+                                onBlur={() => setComparing(false)}
+                                disabled={!previous}
+                                className={cn("p-2 rounded text-white/40 hover:bg-white/5 hover:text-white transition-all disabled:opacity-30 disabled:pointer-events-none", comparing && "text-indigo-300 bg-white/10")}
+                                title="Hold to compare with the previous version"
+                                aria-label="Hold to compare"
+                            >
+                                <History size={16} />
+                            </button>
+                            <div className="h-4 w-px bg-white/10 mx-1" />
+                        </>
+                    )}
+
                      <button 
                         onClick={toggleAnnotationMode}
                         className={cn("p-2 rounded transition-all flex items-center gap-2 border border-transparent", isAnnotating ? "bg-indigo-500/20 text-indigo-400 border-indigo-500/50" : "text-white/40 hover:bg-white/5 hover:text-white")}
@@ -238,23 +318,17 @@ export const PreviewStage = () => {
                         {isFullScreen ? <X size={16} /> : <Maximize2 size={16} />}
                     </button>
 
-                    <div className="h-4 w-px bg-white/10 mx-1" />
-
-                    {hasDarkModeSupport ? (
-                        <button 
-                            onClick={() => setDarkMode(!darkMode)}
-                            className={cn("p-2 rounded text-white/40 hover:bg-white/5 hover:text-white transition-all", darkMode && "text-indigo-300")}
-                            title="Toggle Theme Mode"
-                        >
-                            {darkMode ? <Moon size={16} /> : <Sun size={16} />}
-                        </button>
-                    ) : (
-                        <button 
-                            onClick={handleGenerateTheme}
-                            className="flex items-center gap-1 px-2 py-1 rounded bg-indigo-500/10 text-indigo-400 text-[10px] hover:bg-indigo-500/20"
-                        >
-                            <Zap size={10} /> Generate Dark Mode
-                        </button>
+                    {canToggleDark && (
+                        <>
+                            <div className="h-4 w-px bg-white/10 mx-1" />
+                            <button 
+                                onClick={() => setDarkMode(!darkMode)}
+                                className={cn("p-2 rounded text-white/40 hover:bg-white/5 hover:text-white transition-all", darkMode && "text-indigo-300")}
+                                title="Toggle Theme Mode"
+                            >
+                                {darkMode ? <Moon size={16} /> : <Sun size={16} />}
+                            </button>
+                        </>
                     )}
                 </div>
             </div>
@@ -292,12 +366,17 @@ export const PreviewStage = () => {
                             <VariantError projectId={project.id} variant={variant} />
                         ) : (
                             <>
-                                <Annotator 
-                                    ref={annotatorRef}
-                                    tool={activeTool} 
-                                    color={brushColor} 
-                                    isActive={isAnnotating} 
-                                />
+                                {isAnnotating && (
+                                    <Annotator
+                                        key={variant.id}
+                                        tool={activeTool}
+                                        color={brushColor}
+                                        shapes={shapes}
+                                        scroll={scroll}
+                                        onAdd={shape => changeDraft(d => ({ shapes: [...d.shapes, shape] }))}
+                                        onScroll={(at, dx, dy) => sendToPreview(iframeRef.current, { type: 'scrollBy', ...at, dx, dy })}
+                                    />
+                                )}
                                 <iframe 
                                     ref={iframeRef}
                                     key={refreshKey}
@@ -306,6 +385,17 @@ export const PreviewStage = () => {
                                     className="w-full h-full border-none bg-white"
                                     sandbox="allow-scripts allow-forms"
                                 />
+                                {/* On top of the page, which stays loaded and scrolled */}
+                                {compareDoc && (
+                                    <iframe
+                                        ref={compareRef}
+                                        srcDoc={compareDoc}
+                                        onLoad={() => sendToPreview(compareRef.current, { type: 'scrollTo', ...scroll })}
+                                        title="Previous version"
+                                        className="absolute inset-0 z-[60] w-full h-full border-none bg-white"
+                                        sandbox="allow-scripts allow-forms"
+                                    />
+                                )}
                             </>
                         )
                     ) : (
@@ -331,7 +421,7 @@ export const PreviewStage = () => {
             )}
 
             {/* Floating Annotation Toolbar */}
-            {isAnnotating && (
+            {isAnnotating && !isGenerating && (
                 <div 
                     className="absolute z-50 flex flex-col items-center gap-3"
                     style={{
@@ -392,8 +482,8 @@ export const PreviewStage = () => {
 
                          {/* History */}
                          <div className="flex items-center gap-1">
-                            <button onClick={() => annotatorRef.current?.undo()} className="p-2 text-white/50 hover:text-white"><Undo2 size={16} /></button>
-                            <button onClick={() => annotatorRef.current?.clear()} className="p-2 text-white/50 hover:text-red-400"><Eraser size={16} /></button>
+                            <button onClick={() => changeDraft(d => ({ shapes: d.shapes.slice(0, -1) }))} title="Remove the last mark" className="p-2 text-white/50 hover:text-white"><Undo2 size={16} /></button>
+                            <button onClick={() => variantId && clearDraft(variantId)} title="Clear marks and text" className="p-2 text-white/50 hover:text-red-400"><Eraser size={16} /></button>
                          </div>
                     </div>
                     
@@ -403,12 +493,13 @@ export const PreviewStage = () => {
                             autoFocus
                             type="text" 
                             value={chatInput}
-                            onChange={(e) => setChatInput(e.target.value)}
+                            onChange={(e) => changeDraft(() => ({ text: e.target.value }))}
                             onKeyDown={(e) => e.key === 'Enter' && handleSendFeedback()}
                             placeholder="Add to chat (e.g., 'Make the box blue')..."
                             className="bg-transparent border-none outline-none text-sm text-white placeholder:text-white/30 flex-1"
                         />
                         <button 
+                            aria-label="Send"
                             onClick={handleSendFeedback}
                             className="p-2 bg-indigo-500 rounded-full text-white hover:bg-indigo-600 transition-colors"
                         >
@@ -430,3 +521,12 @@ export const PreviewStage = () => {
         </div>
     );
 };
+/** The value, after it has stopped changing for `delay` ms. A new `key` applies at once. */
+function useDebounced<T>(value: T, delay: number, key: unknown): T {
+    const [state, setState] = useState({ value, key });
+    useEffect(() => {
+        const timer = setTimeout(() => setState({ value, key }), delay);
+        return () => clearTimeout(timer);
+    }, [value, delay, key]);
+    return delay && state.key === key ? state.value : value;
+}

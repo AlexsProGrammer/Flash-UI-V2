@@ -6,12 +6,16 @@
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 import { produce } from 'immer';
-import { AppState, Project, Variant, GlobalSettings, ArtifactCardConfig, GenerationSettings, FileAsset, HistoryStep, StyleSpec, StreamState } from './types';
+import { AppState, Project, Variant, GlobalSettings, ArtifactCardConfig, GenerationSettings, FileAsset, StyleSpec, StreamState, Draft, EditorMode } from './types';
 import { generateId } from './utils';
+import { languageOf } from './lib/ai/fileStream';
 import { AI_MODELS, DEFAULT_MODEL, migrateModels } from './config/models';
 import {
     DEFAULT_GEN_SETTINGS, capHistory, createDefaultCards, promoteOldestFork, settleVariant
 } from './lib/projectSchema';
+import {
+    MANUAL_EDIT, MANUAL_SAVE, appendStep, applyStep, canRedo, ensureBaseline, hasUnsavedChanges, pushStep
+} from './lib/history';
 import { STORAGE_NAME, SavedState, finishLoading, projectStorage } from './lib/storage';
 import { convertModelsArrayToObject } from './utils/validateModels';
 import { getGeminiApiKey, storeGeminiKey } from './utils/validateApiKey';
@@ -30,6 +34,10 @@ interface ProjectStore extends AppState {
     /** Running requests by variant ID. Kept apart from the projects, which are saved. */
     streams: Record<string, StreamState>;
     setStream: (variantId: string, stream: StreamState | undefined) => void;
+    /** Drawings and text of annotations that were not applied yet, by variant ID. Never saved. */
+    drafts: Record<string, Draft>;
+    updateDraft: (variantId: string, update: (draft: Draft) => Partial<Draft>) => void;
+    clearDraft: (variantId: string) => void;
 
     // Actions
     createProject: (title?: string) => string;
@@ -60,6 +68,11 @@ interface ProjectStore extends AppState {
 
     // History Actions
     saveCheckpoint: (projectId: string, variantId: string, description: string) => void;
+    /** Records changes made by hand as a step. Does nothing without any. */
+    commitManualChanges: (projectId: string, variantId: string) => void;
+    /** Ctrl+S */
+    saveByHand: (projectId: string, variantId: string) => void;
+    restoreStep: (projectId: string, variantId: string, stepId: string) => void;
     undo: (projectId: string, variantId: string) => void;
     redo: (projectId: string, variantId: string) => void;
 
@@ -78,8 +91,34 @@ interface ProjectStore extends AppState {
     importProject: (project: Project) => void;
 
     setViewMode: (mode: 'dashboard' | 'editor') => void;
-    setEditorMode: (mode: 'preview' | 'code') => void;
+    setEditorMode: (mode: EditorMode) => void;
 }
+
+const EDITOR_MODE_KEY = 'flashui_editor_mode';
+
+function loadEditorMode(): EditorMode {
+    const saved = localStorage.getItem(EDITOR_MODE_KEY);
+    return saved === 'code' || saved === 'split' ? saved : 'preview';
+}
+
+/** A step is made this long after the last change by hand, not on every key press */
+const EDIT_PAUSE = 2000;
+const editTimers = new Map<string, ReturnType<typeof setTimeout>>();
+
+function commitAfterPause(projectId: string, variantId: string) {
+    clearTimeout(editTimers.get(variantId));
+    editTimers.set(variantId, setTimeout(() => {
+        editTimers.delete(variantId);
+        useProjectStore.getState().commitManualChanges(projectId, variantId);
+    }, EDIT_PAUSE));
+}
+
+/** Changes one variant, if it still exists. */
+const inVariant = (projectId: string, variantId: string, change: (variant: Variant) => void) =>
+    produce((state: AppState) => {
+        const variant = state.projects[projectId]?.variants[variantId];
+        if (variant) change(variant);
+    });
 
 // Saved lists may still name retired models. Replace them and save the result.
 function loadModels(): Record<string, string> {
@@ -110,10 +149,22 @@ export const useProjectStore = create<ProjectStore>()(persist((set, get) => ({
     projects: {},
     activeProjectId: null,
     viewMode: 'dashboard',
-    editorMode: 'preview',
+    editorMode: loadEditorMode(),
     settings: INITIAL_SETTINGS,
     isSettingsOpen: false,
     streams: {},
+    drafts: {},
+
+    updateDraft: (variantId, update) => {
+        const draft = get().drafts[variantId] ?? { shapes: [], text: '' };
+        set({ drafts: { ...get().drafts, [variantId]: { ...draft, ...update(draft) } } });
+    },
+
+    clearDraft: (variantId) => {
+        const drafts = { ...get().drafts };
+        delete drafts[variantId];
+        set({ drafts });
+    },
 
     setStream: (variantId, stream) => {
         const streams = { ...get().streams };
@@ -320,6 +371,7 @@ export const useProjectStore = create<ProjectStore>()(persist((set, get) => ({
         set(produce((state: AppState) => {
             const variant = state.projects[projectId]?.variants[variantId];
             if (variant) {
+                ensureBaseline(variant);
                 const file = variant.currentFiles.find(f => f.name === fileName);
                 if (file) {
                     file.content = content;
@@ -331,12 +383,14 @@ export const useProjectStore = create<ProjectStore>()(persist((set, get) => ({
                 }
             }
         }));
+        commitAfterPause(projectId, variantId);
     },
 
     addFile: (projectId, variantId, fileName, language) => {
         set(produce((state: AppState) => {
             const variant = state.projects[projectId]?.variants[variantId];
             if (variant && !variant.currentFiles.find(f => f.name === fileName)) {
+                ensureBaseline(variant);
                 variant.currentFiles.push({
                     name: fileName,
                     content: '',
@@ -346,6 +400,7 @@ export const useProjectStore = create<ProjectStore>()(persist((set, get) => ({
                 });
             }
         }));
+        commitAfterPause(projectId, variantId);
     },
 
     deleteFile: (projectId, variantId, fileName) => {
@@ -355,12 +410,14 @@ export const useProjectStore = create<ProjectStore>()(persist((set, get) => ({
 
         set(produce((state: AppState) => {
             const variant = state.projects[projectId].variants[variantId];
+            ensureBaseline(variant);
             variant.currentFiles.splice(index, 1);
             if (variant.activeFileName === fileName) {
                 const nextFile = variant.currentFiles.find(f => f.isOpen);
                 variant.activeFileName = nextFile ? nextFile.name : undefined;
             }
         }));
+        commitAfterPause(projectId, variantId);
 
         return () => {
             set(produce((state: AppState) => {
@@ -370,22 +427,26 @@ export const useProjectStore = create<ProjectStore>()(persist((set, get) => ({
                 variant.currentFiles.splice(index, 0, { ...before.currentFiles[index] });
                 if (before.activeFileName === fileName) variant.activeFileName = fileName;
             }));
+            commitAfterPause(projectId, variantId);
         };
     },
 
     renameFile: (projectId, variantId, oldName, newName) => {
          set(produce((state: AppState) => {
             const variant = state.projects[projectId]?.variants[variantId];
-            if (variant) {
+            if (variant && !variant.currentFiles.some(f => f.name === newName)) {
+                ensureBaseline(variant);
                 const file = variant.currentFiles.find(f => f.name === oldName);
                 if (file) {
                     file.name = newName;
+                    file.language = languageOf(newName);
                 }
                 if (variant.activeFileName === oldName) {
                     variant.activeFileName = newName;
                 }
             }
         }));
+        commitAfterPause(projectId, variantId);
     },
 
     toggleFileOpen: (projectId, variantId, fileName, isOpen) => {
@@ -423,47 +484,46 @@ export const useProjectStore = create<ProjectStore>()(persist((set, get) => ({
     },
 
     saveCheckpoint: (projectId, variantId, description) => {
-        set(produce((state: AppState) => {
-            const variant = state.projects[projectId]?.variants[variantId];
-            if (variant) {
-                // Remove any future history if we are in the middle of the stack
-                if (variant.historyIndex < variant.history.length - 1) {
-                    variant.history = variant.history.slice(0, variant.historyIndex + 1);
-                }
+        set(inVariant(projectId, variantId, variant => pushStep(variant, description)));
+    },
 
-                const snapshot: HistoryStep = {
-                    id: generateId(),
-                    timestamp: Date.now(),
-                    files: JSON.parse(JSON.stringify(variant.currentFiles)),
-                    description
-                };
+    commitManualChanges: (projectId, variantId) => {
+        set(inVariant(projectId, variantId, variant => {
+            if (hasUnsavedChanges(variant)) pushStep(variant, MANUAL_EDIT);
+        }));
+    },
 
-                variant.history.push(snapshot);
-                variant.historyIndex = variant.history.length - 1;
-                capHistory(variant);
-            }
+    saveByHand: (projectId, variantId) => {
+        set(inVariant(projectId, variantId, variant => {
+            const step = variant.history[variant.historyIndex];
+            // The step that the pause just made only needs the name
+            if (step?.description === MANUAL_EDIT && !hasUnsavedChanges(variant)) step.description = MANUAL_SAVE;
+            else appendStep(variant, MANUAL_SAVE);
+        }));
+    },
+
+    restoreStep: (projectId, variantId, stepId) => {
+        set(inVariant(projectId, variantId, variant => {
+            const step = variant.history.find(s => s.id === stepId);
+            if (!step) return;
+            if (hasUnsavedChanges(variant)) appendStep(variant, MANUAL_EDIT);
+            applyStep(variant, step);
+            appendStep(variant, `Restored: ${step.description.replace(/^(Restored: )+/, '')}`);
         }));
     },
 
     undo: (projectId, variantId) => {
-        set(produce((state: AppState) => {
-            const variant = state.projects[projectId]?.variants[variantId];
-            if (variant && variant.historyIndex > 0) {
-                variant.historyIndex--;
-                const prevStep = variant.history[variant.historyIndex];
-                variant.currentFiles = JSON.parse(JSON.stringify(prevStep.files));
-            }
+        // Otherwise the changes made by hand would be gone for good
+        get().commitManualChanges(projectId, variantId);
+        set(inVariant(projectId, variantId, variant => {
+            if (variant.historyIndex > 0) applyStep(variant, variant.history[--variant.historyIndex]);
         }));
     },
 
     redo: (projectId, variantId) => {
-        set(produce((state: AppState) => {
-            const variant = state.projects[projectId]?.variants[variantId];
-            if (variant && variant.historyIndex < variant.history.length - 1) {
-                variant.historyIndex++;
-                const nextStep = variant.history[variant.historyIndex];
-                variant.currentFiles = JSON.parse(JSON.stringify(nextStep.files));
-            }
+        set(inVariant(projectId, variantId, variant => {
+            // Unsaved changes would be overwritten
+            if (canRedo(variant)) applyStep(variant, variant.history[++variant.historyIndex]);
         }));
     },
 
@@ -553,6 +613,7 @@ export const useProjectStore = create<ProjectStore>()(persist((set, get) => ({
     },
 
     setEditorMode: (mode) => {
+        localStorage.setItem(EDITOR_MODE_KEY, mode);
         set(produce((state: AppState) => {
             state.editorMode = mode;
         }));

@@ -3,15 +3,17 @@
  * SPDX-License-Identifier: Apache-2.0
 */
 
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useRef } from 'react';
 import { useProjectStore } from '../../store';
 import { 
     ChevronLeft, Layers, Plus, MoreHorizontal, GitBranch, CheckCircle, Trash2, Edit2, Maximize,
-    File, FileCode, FileType, Monitor, Code, Zap, X, Dices, Download
+    File, FileCode, FileType, Monitor, Code, Columns2, Zap, X, Dices, Download
 } from 'lucide-react';
 import { cn } from '../../utils';
 import { Variant } from '../../types';
-import { showSuccess, showUndo } from '../../utils/toastNotifications';
+import { showError, showSuccess, showUndo } from '../../utils/toastNotifications';
+import { languageOf } from '../../lib/ai/fileStream';
+import { HistoryList } from './HistoryList';
 import { requireApiKey, startDerivedVariant } from '../../lib/ai/jobs';
 import { pickRandomStyles } from '../../lib/projectSchema';
 import { downloadVariantAsZip } from '../../lib/export';
@@ -24,7 +26,7 @@ export const Sidebar = () => {
         setEditorMode, setActiveFile, editorMode
     } = useProjectStore();
 
-    const [tab, setTab] = useState<'variants' | 'files'>('variants');
+    const [tab, setTab] = useState<'variants' | 'files' | 'history'>('variants');
     // Variant State
     const [editingId, setEditingId] = useState<string | null>(null);
     const [editName, setEditName] = useState("");
@@ -42,6 +44,8 @@ export const Sidebar = () => {
     const [isCreatingFile, setIsCreatingFile] = useState(false);
     const [editingFile, setEditingFile] = useState<string | null>(null);
     const [editFileName, setEditFileName] = useState("");
+    // Enter and Escape close a field, which then also loses focus. Only the first one counts.
+    const fileFieldOpen = useRef(false);
 
     const project = activeProjectId ? projects[activeProjectId] : null;
     const variant = project?.activeVariantId ? project.variants[project.activeVariantId] : null;
@@ -92,18 +96,24 @@ export const Sidebar = () => {
         startDerivedVariant(project.id, sourceId, { kind: 'full-build' });
     };
 
-    // ... (Existing file handlers remain same, just ensure they are included)
+    const openCreateFile = () => { fileFieldOpen.current = true; setIsCreatingFile(true); };
+    const handleCancelCreateFile = () => { fileFieldOpen.current = false; setIsCreatingFile(false); setNewFileName(""); };
+    const isTaken = (name: string, except?: string) =>
+        !!variant?.currentFiles.some(f => f.name !== except && f.name.toLowerCase() === name.toLowerCase());
     const handleCreateFile = () => {
-        if (!variant || !newFileName.trim()) { setIsCreatingFile(false); setNewFileName(""); return; }
-        const ext = newFileName.split('.').pop() as any;
-        addFile(project.id, variant.id, newFileName, ext);
-        setIsCreatingFile(false); setNewFileName("");
+        if (!fileFieldOpen.current) return;
+        const name = newFileName.trim();
+        handleCancelCreateFile();
+        if (!variant || !name) return;
+        if (isTaken(name)) showError(`✕ A file called ${name} already exists.`);
+        else addFile(project.id, variant.id, name, languageOf(name));
     };
     const handleFileClick = (fileName: string) => {
         if (variant) {
             const file = variant.currentFiles.find(f => f.name === fileName);
             if (file && !file.isOpen) toggleFileOpen(project.id, variant.id, fileName, true);
-            setActiveFile(project.id, variant.id, fileName); setEditorMode('code');
+            setActiveFile(project.id, variant.id, fileName);
+            if (editorMode === 'preview') setEditorMode('code');
         }
     };
     const handleDeleteFile = (e: React.MouseEvent, fileName: string) => {
@@ -113,11 +123,16 @@ export const Sidebar = () => {
         if (undo) showUndo(`Deleted ${fileName}`, undo);
     };
     const startFileRename = (e: React.MouseEvent, fileName: string) => {
-        e.stopPropagation(); setEditingFile(fileName); setEditFileName(fileName);
+        e.stopPropagation(); fileFieldOpen.current = true; setEditingFile(fileName); setEditFileName(fileName);
     };
     const submitFileRename = () => {
-        if (variant && editingFile && editFileName.trim() && editFileName !== editingFile) renameFile(project.id, variant.id, editingFile, editFileName);
+        if (!fileFieldOpen.current) return;
+        fileFieldOpen.current = false;
         setEditingFile(null);
+        const name = editFileName.trim();
+        if (!variant || !editingFile || !name || name === editingFile) return;
+        if (isTaken(name, editingFile)) showError(`✕ A file called ${name} already exists.`);
+        else renameFile(project.id, variant.id, editingFile, name);
     };
     const startRename = (e: React.MouseEvent, variant: Variant) => {
         e.stopPropagation(); setEditingId(variant.id); setEditName(variant.name); setMenuOpenId(null);
@@ -137,7 +152,6 @@ export const Sidebar = () => {
         if (variant && editName.trim()) renameVariant(project.id, variant.id, editName);
         setIsRenamingHeader(false);
     };
-    const handleCancelCreateFile = () => { setIsCreatingFile(false); setNewFileName(""); };
 
     return (
         <div className="flex flex-col h-full bg-[#09090b]" onClick={() => setMenuOpenId(null)}>
@@ -147,15 +161,21 @@ export const Sidebar = () => {
                 <div className="flex bg-white/5 p-0.5 rounded-lg w-full">
                     <button 
                         onClick={() => setEditorMode('preview')}
-                        className={cn("flex-1 flex items-center justify-center gap-2 px-2 py-1.5 rounded-md text-xs font-medium transition-all", editorMode === 'preview' ? "bg-white/10 text-white shadow-sm" : "text-white/40 hover:text-white")}
+                        className={cn("flex-1 flex items-center justify-center gap-1.5 px-1 py-1.5 rounded-md text-xs font-medium transition-all", editorMode === 'preview' ? "bg-white/10 text-white shadow-sm" : "text-white/40 hover:text-white")}
                     >
                         <Monitor size={14} /> Preview
                     </button>
                     <button 
                         onClick={() => setEditorMode('code')}
-                        className={cn("flex-1 flex items-center justify-center gap-2 px-2 py-1.5 rounded-md text-xs font-medium transition-all", editorMode === 'code' ? "bg-white/10 text-white shadow-sm" : "text-white/40 hover:text-white")}
+                        className={cn("flex-1 flex items-center justify-center gap-1.5 px-1 py-1.5 rounded-md text-xs font-medium transition-all", editorMode === 'code' ? "bg-white/10 text-white shadow-sm" : "text-white/40 hover:text-white")}
                     >
                         <Code size={14} /> Code
+                    </button>
+                    <button 
+                        onClick={() => setEditorMode('split')}
+                        className={cn("flex-1 flex items-center justify-center gap-1.5 px-1 py-1.5 rounded-md text-xs font-medium transition-all", editorMode === 'split' ? "bg-white/10 text-white shadow-sm" : "text-white/40 hover:text-white")}
+                    >
+                        <Columns2 size={14} /> Split
                     </button>
                 </div>
             </div>
@@ -192,6 +212,7 @@ export const Sidebar = () => {
             <div className="flex gap-4 px-4 mt-2 text-xs font-medium text-white/40 border-b border-white/5">
                 <button onClick={() => setTab('variants')} className={cn("hover:text-white transition-colors py-2 border-b-2", tab === 'variants' ? "text-white border-indigo-500" : "border-transparent")}>Variants</button>
                 <button onClick={() => setTab('files')} className={cn("hover:text-white transition-colors py-2 border-b-2", tab === 'files' ? "text-white border-indigo-500" : "border-transparent")}>Files</button>
+                <button onClick={() => setTab('history')} className={cn("hover:text-white transition-colors py-2 border-b-2", tab === 'history' ? "text-white border-indigo-500" : "border-transparent")}>History</button>
             </div>
 
             <div className="flex-1 overflow-y-auto py-2">
@@ -244,11 +265,13 @@ export const Sidebar = () => {
                     </div>
                 )}
 
+                {tab === 'history' && variant && <HistoryList projectId={project.id} variant={variant} />}
+
                 {tab === 'files' && variant && (
                     <div className="px-4 pt-2">
                          <div className="flex items-center justify-between mb-4">
                             <span className="text-xs font-medium text-white/40">Project Files</span>
-                            <button onClick={() => setIsCreatingFile(true)} className="text-white/20 hover:text-white"><Plus size={14} /></button>
+                            <button onClick={openCreateFile} aria-label="New file" className="text-white/20 hover:text-white"><Plus size={14} /></button>
                         </div>
                         {isCreatingFile && (
                             <div className="mb-2 flex items-center gap-2">

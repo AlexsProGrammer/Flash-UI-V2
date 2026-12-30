@@ -97,6 +97,23 @@ export type PendingRequest = {
       images?: string[];
     });
 
+export type EditorMode = 'preview' | 'code' | 'split';
+
+export interface Point { x: number; y: number }
+export interface Rect extends Point { w: number; h: number }
+
+/** A mark drawn on the preview. Positions are relative to the page, not the view. */
+export type Annotation = { id: string; color: string } & (
+  | { type: 'path'; points: Point[] }
+  | { type: 'rect'; rect: Rect }
+  | { type: 'text'; at: Point; content: string }
+);
+
+export interface Draft {
+  shapes: Annotation[];
+  text: string;
+}
+
 /** What a running request has written so far. Never saved. */
 export interface StreamState {
   step: string;
@@ -158,7 +175,7 @@ export interface AppState {
   projects: Record<string, Project>;
   activeProjectId: string | null;
   viewMode: 'dashboard' | 'editor';
-  editorMode: 'preview' | 'code';
+  editorMode: EditorMode;
   settings: GlobalSettings;
   isSettingsOpen: boolean;
 }

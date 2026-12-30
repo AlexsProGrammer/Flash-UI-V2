@@ -306,6 +306,8 @@ async function withRetry<T>(request: () => Promise<T>, signal: AbortSignal, onRe
 }
 
 function finish(projectId: string, variantId: string, files: FileAsset[], description: string) {
+    // Changes made by hand while the request ran stay in the history
+    store().commitManualChanges(projectId, variantId);
     store().setFiles(projectId, variantId, files);
     store().updateVariantStatus(projectId, variantId, 'idle');
     store().setPendingRequest(projectId, variantId, undefined);
@@ -359,6 +361,8 @@ async function execute(
         if (signal.aborted) return { ok: false };
 
         finish(projectId, variantId, files, task.description);
+        // The annotations have been applied, also by a later Retry
+        if (task.inPlace) store().clearDraft(variantId);
         return { ok: true };
     } catch (e) {
         if (signal.aborted) return { ok: false };
@@ -626,17 +630,20 @@ export function startBrief(projectId: string, images?: string[]) {
 export async function startRevision(
     projectId: string,
     variantId: string,
-    { instruction, images }: { instruction: string; images?: string[] }
+    { instruction, description }: {
+        instruction: string;
+        /** Name of the history step */
+        description: string;
+    }
 ): Promise<boolean> {
     const variant = findVariant(projectId, variantId);
     if (!requireApiKey() || !variant || variant.currentFiles.length === 0) return false;
 
     const outcome = await execute(projectId, variantId, modificationTask({
-        description: `Feedback: ${instruction}`,
+        description,
         instruction,
         source: current => current.currentFiles,
-        from: 'current',
-        images
+        from: 'current'
     }));
     report([outcome]);
     return outcome.ok;
