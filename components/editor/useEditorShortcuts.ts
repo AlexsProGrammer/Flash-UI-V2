@@ -9,7 +9,7 @@ import { ShortcutAction } from '../../lib/preview/bridge';
 import { showSuccess } from '../../utils/toastNotifications';
 
 /** Fields and the code editor keep their own undo */
-const OWN_UNDO = 'input, textarea, select, [contenteditable="true"], .monaco-editor';
+const OWN_UNDO = 'input:not([type="range"]):not([type="color"]), textarea, select, [contenteditable="true"], .monaco-editor';
 
 /** Undo, redo or save a step of the design that is open in the editor. */
 export function runShortcut(action: ShortcutAction) {

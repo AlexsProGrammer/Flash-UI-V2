@@ -7,13 +7,13 @@ import React, { useState, useMemo, useRef, useEffect, useLayoutEffect, useCallba
 import { useProjectStore } from '../../store';
 import { 
     Monitor, Smartphone, Tablet, Moon, Sun, Maximize2, X, RefreshCw, History,
-    Pencil, MousePointer2, Square, Type, Undo2, Eraser, Send, GripVertical, Plus, AlertTriangle
+    Pencil, MousePointer2, SquareMousePointer, Square, Type, Undo2, Eraser, Send, GripVertical, Plus, AlertTriangle
 } from 'lucide-react';
 import { cn } from '../../utils';
 import { buildPreview } from '../../lib/preview/buildPreview';
 import { describeArea, sendToPreview, usePreviewMessages } from '../../lib/preview/bridge';
 import { annotationPrompt } from '../../lib/ai/prompts';
-import { previousStep } from '../../lib/history';
+import { previousStep, sameFiles } from '../../lib/history';
 import { Annotation, FileAsset, Point, Rect } from '../../types';
 import { showInfo } from '../../utils/toastNotifications';
 import { Annotator, AnnotationTool } from './Annotator';
@@ -22,6 +22,9 @@ import { runShortcut } from './useEditorShortcuts';
 import { requireApiKey, startRevision } from '../../lib/ai/jobs';
 import { VariantError } from '../VariantError';
 import { GenerationProgress } from '../GenerationProgress';
+import { Inspector } from './Inspector';
+import { SelectionOverlay } from './SelectionOverlay';
+import { useSelectMode } from './useSelectMode';
 
 type DeviceMode = 'desktop' | 'tablet' | 'mobile';
 
@@ -93,7 +96,12 @@ export const PreviewStage = () => {
 
     // While a request runs, the page it has written so far is shown
     const streamed = useProjectStore(state => variant ? state.streams[variant.id]?.preview : undefined);
-    const files = (isGenerating && streamed) || variant?.currentFiles;
+    // A version of an element that is being looked at
+    const suggestion = useProjectStore(state => variant ? state.suggestions[variant.id] : undefined);
+    const offered = suggestion && variant && sameFiles(suggestion.base, variant.currentFiles)
+        ? suggestion.options[suggestion.shown]
+        : undefined;
+    const files = (isGenerating && streamed) || offered || variant?.currentFiles;
 
     const canToggleDark = useMemo(() => hasDarkStyle(files ?? []), [files]);
     const dark = darkMode && canToggleDark;
@@ -116,15 +124,47 @@ export const PreviewStage = () => {
     // A cut-off reply can leave files but no page
     const hasPage = !!variant?.currentFiles.some(f => f.name === 'index.html');
 
+    const selection = useSelectMode(iframeRef, project?.id, variantId);
+    const selecting = selection.on && !isGenerating && hasPage;
+    // Drawing and selecting both need the clicks
+    useEffect(() => {
+        if (!selection.on) return;
+        setIsAnnotating(false);
+        setActiveTool('cursor');
+    }, [selection.on]);
+
+    // A new version of the page starts at the top. It is scrolled back once it has loaded.
+    const scrollRef = useRef(scroll);
+    scrollRef.current = scroll;
+    const restoreScroll = useRef<Point | null>(null);
+    const shownVariant = useRef(variantId);
+    useLayoutEffect(() => {
+        const sameDesign = shownVariant.current === variantId;
+        shownVariant.current = variantId;
+        restoreScroll.current = sameDesign ? restoreScroll.current ?? scrollRef.current : null;
+        if (!sameDesign) setScroll(TOP);
+    }, [srcDoc, refreshKey, variantId]);
+
+    const handleLoad = () => {
+        if (restoreScroll.current) sendToPreview(iframeRef.current, { type: 'scrollTo', ...restoreScroll.current });
+        restoreScroll.current = null;
+        selection.restore();
+    };
+
     // An error belongs to one load of the page. Clear it before the next one can report.
     useLayoutEffect(() => setScriptError(null), [srcDoc, refreshKey, isGenerating]);
 
     usePreviewMessages(iframeRef, (message) => {
         if (message.type === 'error') setScriptError(message.message);
         else if (message.type === 'link') showInfo('Links don\'t open in the preview', message.href, 'preview-link');
-        else if (message.type === 'scroll') setScroll({ x: message.x, y: message.y });
+        else if (message.type === 'scroll') {
+            if (!restoreScroll.current) setScroll({ x: message.x, y: message.y });
+        }
         // Only keys the user pressed in the preview, not messages the page makes up
-        else if (message.type === 'shortcut' && document.activeElement === iframeRef.current) runShortcut(message.action);
+        else if (message.type === 'shortcut') {
+            if (document.activeElement === iframeRef.current) runShortcut(message.action);
+        }
+        else selection.handleMessage(message);
     });
 
     const getDimensions = () => {
@@ -222,6 +262,7 @@ export const PreviewStage = () => {
     };
 
     const toggleAnnotationMode = () => {
+        if (!isAnnotating) selection.setOn(false);
         setIsAnnotating(!isAnnotating);
         if (!isAnnotating) setActiveTool('pen');
         else setActiveTool('cursor');
@@ -291,6 +332,17 @@ export const PreviewStage = () => {
                         </>
                     )}
 
+                    <button
+                        onClick={() => selection.setOn(!selection.on)}
+                        aria-pressed={selection.on}
+                        aria-label="Select"
+                        className={cn("p-2 rounded transition-all flex items-center gap-2 border border-transparent", selection.on ? "bg-indigo-500/20 text-indigo-400 border-indigo-500/50" : "text-white/40 hover:bg-white/5 hover:text-white")}
+                        title="Select an element (V)"
+                    >
+                        <SquareMousePointer size={16} />
+                        {selection.on && <span className="text-xs font-medium">Select</span>}
+                    </button>
+
                      <button 
                         onClick={toggleAnnotationMode}
                         className={cn("p-2 rounded transition-all flex items-center gap-2 border border-transparent", isAnnotating ? "bg-indigo-500/20 text-indigo-400 border-indigo-500/50" : "text-white/40 hover:bg-white/5 hover:text-white")}
@@ -334,9 +386,10 @@ export const PreviewStage = () => {
             </div>
 
             {/* Stage */}
+            <div className="flex-1 min-h-0 flex">
             <div 
                 ref={containerRef}
-                className={cn("flex-1 flex items-center justify-center overflow-hidden bg-[url('https://grainy-gradients.vercel.app/noise.svg')] bg-opacity-5 relative", isDesktop ? "p-0" : "p-8")}
+                className={cn("flex-1 min-w-0 flex items-center justify-center overflow-hidden bg-[url('https://grainy-gradients.vercel.app/noise.svg')] bg-opacity-5 relative", isDesktop ? "p-0" : "p-8")}
             >
                 <div 
                     className={cn("relative transition-all duration-300 ease-out shadow-2xl bg-white origin-center")}
@@ -381,10 +434,12 @@ export const PreviewStage = () => {
                                     ref={iframeRef}
                                     key={refreshKey}
                                     srcDoc={srcDoc}
+                                    onLoad={handleLoad}
                                     title="Preview"
                                     className="w-full h-full border-none bg-white"
                                     sandbox="allow-scripts allow-forms"
                                 />
+                                {selecting && <SelectionOverlay boxes={selection.boxes} selected={selection.selected} />}
                                 {/* On top of the page, which stays loaded and scrolled */}
                                 {compareDoc && (
                                     <iframe
@@ -402,6 +457,17 @@ export const PreviewStage = () => {
                         <div className="w-full h-full flex items-center justify-center text-black/30">Waiting...</div>
                     )}
                 </div>
+            </div>
+            {selecting && project && variant && (
+                <Inspector
+                    projectId={project.id}
+                    variant={variant}
+                    selected={selection.selected}
+                    onSelect={selection.select}
+                    onSelectAfterReload={selection.selectAfterReload}
+                    onPatch={patch => sendToPreview(iframeRef.current, { type: 'patch', ...patch })}
+                />
+            )}
             </div>
 
             {project && variant?.error && hasPage && (

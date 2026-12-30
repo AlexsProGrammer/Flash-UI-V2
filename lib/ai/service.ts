@@ -62,6 +62,11 @@ export interface StreamUpdate {
   files: FileAsset[];
 }
 
+export interface ElementChange {
+  html: string;
+  css: string;
+}
+
 export interface FileRequest {
   images?: string[];
   signal?: AbortSignal;
@@ -330,6 +335,34 @@ export class AiService {
     const data = z.object({ outline: z.string().min(1), look: z.string() }).safeParse(this.readJson(response));
     if (!data.success) throw new AiError('invalid');
     return data.data;
+  }
+
+  /** A new version of one element, or several to choose from. */
+  async changeElement(
+    prompt: string,
+    versions: number,
+    settings: GenerationSettings,
+    apiKey: string,
+    { signal }: { signal?: AbortSignal } = {}
+  ): Promise<ElementChange[]> {
+    this.requireKey(apiKey);
+
+    const change = object({ html: text, css: text });
+    const response = await this.getClient(apiKey).models.generateContent({
+        model: this.resolveModel(settings),
+        contents: [{ text: prompt }],
+        config: {
+            responseMimeType: "application/json",
+            responseSchema: versions === 1 ? change : object({ versions: { type: Type.ARRAY, items: change } }),
+            abortSignal: signal
+        }
+    });
+
+    const data = this.readJson(response);
+    const result = z.array(z.object({ html: z.string().min(1), css: z.string() })).min(1)
+        .safeParse(versions === 1 ? [data] : data?.versions);
+    if (!result.success) throw new AiError('invalid');
+    return result.data.slice(0, versions) as ElementChange[];
   }
 
   /** Returns all files: the changed ones merged into the current ones. */

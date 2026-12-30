@@ -8,11 +8,12 @@
 import { useProjectStore } from '../../store';
 import { FileAsset, GenerationSettings, PendingRequest, Project, StreamState, StyleSpec, Variant } from '../../types';
 import { generateId } from '../../utils';
+import { applyElementChange, elementContext } from '../editor/sourceEdits';
 import { showError, showInfo, showSuccess } from '../../utils/toastNotifications';
 import { planDirections, summarizeSpec } from './artDirector';
 import { AiError, toAiError } from './errors';
 import { mergeFiles } from './fileStream';
-import { FULL_BUILD_INSTRUCTION, SIMPLER_NOTE, buildBrief, generatePrompt } from './prompts';
+import { FULL_BUILD_INSTRUCTION, SIMPLER_NOTE, buildBrief, elementPrompt, generatePrompt } from './prompts';
 import { aiService, KeyTestResult, StreamUpdate } from './service';
 
 export type { AvailableModel, KeyTestResult } from './service';
@@ -238,8 +239,14 @@ const jobKey = (projectId: string, variantId: string) => `${projectId}/${variant
 const running = new Map<string, Job>();
 const tasks = new Map<string, Task>();
 
+/** Requests that change one element. The design stays usable while they run. */
+const elementJobs = new Map<string, Job>();
+
 // Deleting a variant or closing a project cancels its request
 useProjectStore.subscribe(state => {
+    elementJobs.forEach(({ projectId, variantId }) => {
+        if (!state.projects[projectId]?.variants[variantId]) cancelElementChange(projectId, variantId);
+    });
     running.forEach(({ projectId, variantId, controller }, key) => {
         if (state.projects[projectId]?.variants[variantId]) return;
         running.delete(key);
@@ -331,6 +338,9 @@ async function execute(
 ): Promise<Outcome> {
     const key = jobKey(projectId, variantId);
     running.get(key)?.controller.abort(); // A newer request replaces the older one
+    // The whole design is about to change
+    cancelElementChange(projectId, variantId);
+    store().setSuggestions(variantId, undefined);
 
     const controller = new AbortController();
     const { signal } = controller;
@@ -647,6 +657,87 @@ export async function startRevision(
     }));
     report([outcome]);
     return outcome.ok;
+}
+
+/** Stops a running element request. */
+export function cancelElementChange(projectId: string, variantId: string) {
+    const key = jobKey(projectId, variantId);
+    const job = elementJobs.get(key);
+    if (!job) return;
+    // Removed first, because the store update below calls this again
+    elementJobs.delete(key);
+    job.controller.abort();
+    store().setElementRequest(variantId, undefined);
+}
+
+/**
+ * Asks the AI to change one element. With several versions, they are offered to
+ * choose from instead of being applied.
+ */
+export async function startElementChange(
+    projectId: string,
+    variantId: string,
+    { elementId, instruction, versions = 1 }: { elementId: string; instruction: string; versions?: number }
+): Promise<boolean> {
+    const apiKey = requireApiKey();
+    const variant = findVariant(projectId, variantId);
+    const context = variant && elementContext(variant.currentFiles, elementId);
+    if (!apiKey || !variant || !context) return false;
+
+    cancelElementChange(projectId, variantId);
+    store().setSuggestions(variantId, undefined);
+    const controller = new AbortController();
+    const { signal } = controller;
+    const key = jobKey(projectId, variantId);
+    elementJobs.set(key, { projectId, variantId, controller });
+    store().setElementRequest(variantId, { elementId, instruction });
+
+    const prompt = elementPrompt({
+        instruction,
+        style: variant.styleDirective,
+        spec: variant.styleSpec,
+        context,
+        versions
+    });
+    let release: (() => void) | undefined;
+    try {
+        release = await acquireSlot(signal);
+        const changes = await withRetry(
+            () => aiService.changeElement(prompt, versions, variant.settings, apiKey, { signal }),
+            signal,
+            () => {}
+        );
+        if (signal.aborted) return false;
+
+        // The files may have been edited by hand while the request ran
+        const files = findVariant(projectId, variantId)!.currentFiles;
+        if (elementContext(files, elementId)?.html !== context.html) {
+            showInfo('The element changed in the meantime, so the reply was not used.');
+            return false;
+        }
+        const options = changes.flatMap(change => {
+            const next = applyElementChange(files, elementId, change);
+            return next ? [next] : [];
+        });
+        if (options.length === 0) {
+            throw new AiError('invalid', 'The reply was not a single element, so nothing was changed.');
+        }
+
+        if (versions === 1) store().applyEdit(projectId, variantId, options[0], `Element: ${instruction}`);
+        else store().setSuggestions(variantId, { elementId, instruction, base: files, options, shown: 0 });
+        return true;
+    } catch (e) {
+        if (signal.aborted) return false;
+        console.error(e);
+        report([{ ok: false, error: toAiError(e) }]);
+        return false;
+    } finally {
+        release?.();
+        if (elementJobs.get(key)?.controller === controller) {
+            elementJobs.delete(key);
+            store().setElementRequest(variantId, undefined);
+        }
+    }
 }
 
 type DerivedOptions =

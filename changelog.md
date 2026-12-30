@@ -3,6 +3,19 @@
 
 All notable changes to the FlashUI project will be documented in this file.
 
+## [0.0.14] - 2026-12-30
+### Added
+- **Select** mode (`V`): click an element in the preview to edit it. Links and buttons on the page don't react while it is on. `Escape` selects the parent, and the path to the element is shown.
+- A panel to change text, text colour, background, font size, weight, padding, margin, corner radius, image address and alt text, and to duplicate or delete an element. The design's own colour variables are offered first.
+- Styles apply to **Only this one** or to **All similar**, which adds a rule for the element's class to `styles.css`.
+- Double-click text to edit it directly on the page.
+- **Change this element...** asks the AI for that part only, with Calmer, Bolder, More space and **Three versions** to choose from. The design stays usable while it runs.
+- Every change is one step in History.
+
+### Changed
+- The preview keeps its scroll position when it reloads.
+- `Ctrl/Cmd+Z` also works right after using a slider or colour field.
+
 ## [0.0.13] - 2026-12-30
 ### Added
 - Undo and redo buttons in the editor, with `Ctrl/Cmd+Z` and `Ctrl/Cmd+Shift+Z`. The code editor and text fields keep their own undo.

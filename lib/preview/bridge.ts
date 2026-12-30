@@ -119,11 +119,144 @@ export const BRIDGE_SCRIPT = `
     }));
   };
 
+
+  // Select mode. Listening first and on the window keeps clicks from the page.
+  const ID = 'data-fui-id';
+  const NO_TEXT = 'img,input,br,hr,video,audio,canvas,iframe,script,style,template,textarea,select,svg';
+  let selecting = false, hovered = null, selected = null, editing = null, sentBoxes = '', cursor = null;
+  const numbered = (node) => (node?.nodeType === 1 ? node : node?.parentElement)?.closest('[' + ID + ']') ?? null;
+  const byId = (id) => document.body.querySelector('[' + ID + '="' + CSS.escape(String(id)) + '"]');
+  const boxOf = (el) => {
+    if (!el?.isConnected) return null;
+    const { x, y, width, height } = el.getBoundingClientRect();
+    return { x, y, w: width, h: height };
+  };
+  // Every frame, so the outline follows scrolling, resizing and animations
+  const trackBoxes = () => {
+    if (!selecting) return;
+    const hover = boxOf(hovered);
+    const boxes = {
+      selected: boxOf(selected),
+      hover: hover && { ...hover, id: hovered.getAttribute(ID), tag: hovered.localName }
+    };
+    const json = JSON.stringify(boxes);
+    if (json !== sentBoxes) { sentBoxes = json; send({ type: 'boxes', ...boxes }); }
+    requestAnimationFrame(trackBoxes);
+  };
+  const select = (el, generated = false) => {
+    selected = el;
+    sentBoxes = '';
+    if (!el) return send({ type: 'selected', element: null });
+    const style = getComputedStyle(el);
+    const path = [];
+    for (let p = el; p && p !== document.body; p = p.parentElement) {
+      if (p.hasAttribute(ID)) path.unshift({ id: p.getAttribute(ID), tag: p.localName });
+    }
+    const styles = {};
+    for (const name of ['color', 'background-color', 'font-size', 'font-weight', 'padding-top', 'padding-left', 'margin-top', 'border-top-left-radius']) {
+      styles[name] = style.getPropertyValue(name);
+    }
+    send({ type: 'selected', element: { id: el.getAttribute(ID), tag: el.localName, generated, path, styles } });
+  };
+
+  let original = '';
+  const finishEdit = (save) => {
+    const el = editing;
+    if (!el) return;
+    editing = null;
+    el.removeAttribute('contenteditable');
+    if (!save) el.textContent = original;
+    else if (el.textContent !== original) send({ type: 'textEdited', id: el.getAttribute(ID), text: el.textContent });
+  };
+  const startEdit = (target) => {
+    if (target !== numbered(target) || target.childElementCount || target.matches(NO_TEXT) || !target.textContent.trim()) return;
+    editing = target;
+    original = target.textContent;
+    target.setAttribute('contenteditable', 'plaintext-only');
+    target.focus();
+    getSelection().selectAllChildren(target);
+    target.addEventListener('blur', () => finishEdit(true), { once: true });
+  };
+
+  const setSelecting = (on) => {
+    if (on === selecting) return;
+    selecting = on;
+    if (on) {
+      cursor = document.createElement('style');
+      cursor.textContent = '*{cursor:default!important}[contenteditable]{cursor:text!important}';
+      document.head.append(cursor);
+      sentBoxes = '';
+      trackBoxes();
+    } else {
+      finishEdit(true);
+      cursor?.remove();
+      hovered = selected = null;
+    }
+  };
+
+  for (const type of ['click', 'dblclick', 'auxclick', 'contextmenu', 'mousedown', 'mouseup', 'pointerdown', 'pointerup', 'touchstart', 'touchend', 'submit', 'dragstart']) {
+    window.addEventListener(type, (e) => {
+      if (!selecting) return;
+      e.stopImmediatePropagation();
+      if (editing?.contains(e.target)) {
+        if (type === 'click') e.preventDefault();
+        return;
+      }
+      if (!type.startsWith('pointer') && !type.startsWith('touch')) e.preventDefault();
+      if (type === 'mousedown') finishEdit(true);
+      else if (type === 'click') {
+        // So that the fields of the app lose the focus and are saved
+        window.focus();
+        const el = numbered(e.target);
+        select(el, el !== null && el !== e.target);
+      } else if (type === 'dblclick') startEdit(e.target);
+    }, { capture: true, passive: type.startsWith('touch') });
+  }
+  window.addEventListener('pointermove', (e) => { if (selecting) hovered = numbered(e.target); }, true);
+  document.addEventListener('pointerleave', () => { hovered = null; });
+  window.addEventListener('keydown', (e) => {
+    if (editing) {
+      e.stopImmediatePropagation();
+      if (e.key === 'Enter' || e.key === 'Escape') {
+        e.preventDefault();
+        finishEdit(e.key === 'Enter');
+      } else if (e.key === ' ' && editing.closest('button,summary')) {
+        // A button would take the space as a click
+        e.preventDefault();
+        document.execCommand('insertText', false, ' ');
+      }
+      return;
+    }
+    if (e.ctrlKey || e.metaKey || e.altKey || e.repeat) return;
+    const key = e.key.toLowerCase();
+    if (e.target.closest?.('input,textarea,select,[contenteditable]')) return;
+    if (key === 'v' || (key === 'escape' && selecting)) send({ type: 'key', key });
+  }, true);
+
+  // Shows a change before it is written to the files
+  const patch = ({ id, className, styles, text, attributes }) => {
+    const el = byId(id);
+    if (!el) return;
+    const targets = className ? document.querySelectorAll('.' + CSS.escape(className)) : [el];
+    for (const [name, value] of Object.entries(styles || {})) {
+      targets.forEach(t => t.style.setProperty(name, value, className ? 'important' : ''));
+    }
+    if (typeof text === 'string' && !el.childElementCount) el.textContent = text;
+    for (const [name, value] of Object.entries(attributes || {})) el.setAttribute(name, value);
+  };
+
   window.addEventListener('message', (e) => {
     const msg = e.data;
     if (e.source !== parent || msg?.source !== 'fui-app') return;
     if (msg.type === 'scrollBy') scrollAt(msg);
-    else if (msg.type === 'scrollTo') scrollToOffset(msg);
+    else if (msg.type === 'scrollTo') { scrollToOffset(msg); reportScroll(); }
+    else if (msg.type === 'selectMode') setSelecting(msg.on);
+    else if (msg.type === 'patch') patch(msg);
+    else if (msg.type === 'select') {
+      const el = msg.id === null ? null : byId(msg.id);
+      // After an undo the number may belong to another element
+      select(el && (!msg.tag || el.localName === msg.tag) ? el : null);
+    }
     else if (msg.type === 'describeArea') send({ type: 'area', id: msg.id, elements: describeArea(msg.rect) });
   });
 
@@ -148,12 +281,32 @@ export interface PageElement extends Rect {
     text: string;
 }
 
+export interface SelectedElement {
+    id: string;
+    tag: string;
+    /** The clicked element was made by a script, so this is its closest parent */
+    generated: boolean;
+    /** From the top of the body down to the element itself */
+    path: { id: string; tag: string }[];
+    /** Computed values, by CSS property */
+    styles: Record<string, string>;
+}
+
+export interface HoverBox extends Rect {
+    id: string;
+    tag: string;
+}
+
 export type PreviewMessage =
     | { type: 'link'; href: string }
     | { type: 'error'; message: string }
     | ({ type: 'scroll' } & Point)
     | { type: 'shortcut'; action: ShortcutAction }
-    | { type: 'area'; id: string; elements: PageElement[] };
+    | { type: 'area'; id: string; elements: PageElement[] }
+    | { type: 'boxes'; selected: Rect | null; hover: HoverBox | null }
+    | { type: 'selected'; element: SelectedElement | null }
+    | { type: 'textEdited'; id: string; text: string }
+    | { type: 'key'; key: 'v' | 'escape' };
 
 const MAX_TEXT = 500;
 const MAX_ELEMENTS = 5;
@@ -168,10 +321,44 @@ const parseElement = (data: unknown): PageElement[] => {
     return [{ tag: tag.slice(0, 40), classes: classes.slice(0, 120), text: text.slice(0, 120), x, y, w, h }];
 };
 
+const MAX_EDITED_TEXT = 20_000;
+const MAX_DEPTH = 100;
+
+const isElementId = (value: unknown): value is string => typeof value === 'string' && /^\d{1,7}$/.test(value);
+const isTag = (value: unknown): value is string => typeof value === 'string' && /^[a-z][\w:.-]{0,39}$/i.test(value);
+
+const parseRect = (data: unknown): Rect | null => {
+    if (typeof data !== 'object' || data === null) return null;
+    const { x, y, w, h } = data as Record<string, unknown>;
+    return isNumber(x) && isNumber(y) && isNumber(w) && isNumber(h) ? { x, y, w, h } : null;
+};
+
+const parseHover = (data: unknown): HoverBox | null => {
+    const rect = parseRect(data);
+    const { id, tag } = (data ?? {}) as Record<string, unknown>;
+    return rect && isElementId(id) && isTag(tag) ? { ...rect, id, tag } : null;
+};
+
+const parseSelected = (data: unknown): SelectedElement | null => {
+    if (typeof data !== 'object' || data === null) return null;
+    const { id, tag, generated, path, styles } = data as Record<string, unknown>;
+    if (!isElementId(id) || !isTag(tag) || !Array.isArray(path) || typeof styles !== 'object' || !styles) return null;
+    return {
+        id,
+        tag,
+        generated: generated === true,
+        path: path.slice(-MAX_DEPTH).flatMap(step =>
+            step && isElementId(step.id) && isTag(step.tag) ? [{ id: step.id, tag: step.tag }] : []),
+        styles: Object.fromEntries(Object.entries(styles).slice(0, 20).flatMap(([name, value]) =>
+            typeof value === 'string' ? [[name.slice(0, 40), value.slice(0, 200)]] : []))
+    };
+};
+
 /** The sender is generated code, so check every field and copy only what is expected. */
 const parseMessage = (data: unknown): PreviewMessage | null => {
     if (typeof data !== 'object' || data === null) return null;
-    const { source, type, href, message, x, y, action, id, elements } = data as Record<string, unknown>;
+    const { source, type, href, message, x, y, action, id, elements, element, selected, hover, text, key } =
+        data as Record<string, unknown>;
     if (source !== 'fui-preview') return null;
     if (type === 'link' && typeof href === 'string') return { type, href: href.slice(0, MAX_TEXT) };
     if (type === 'error' && typeof message === 'string') return { type, message: message.slice(0, MAX_TEXT) };
@@ -180,13 +367,31 @@ const parseMessage = (data: unknown): PreviewMessage | null => {
     if (type === 'area' && typeof id === 'string' && Array.isArray(elements)) {
         return { type, id, elements: elements.slice(0, MAX_ELEMENTS).flatMap(parseElement) };
     }
+    if (type === 'boxes') return { type, selected: parseRect(selected), hover: parseHover(hover) };
+    if (type === 'selected') return { type, element: parseSelected(element) };
+    if (type === 'textEdited' && isElementId(id) && typeof text === 'string') {
+        return { type, id, text: text.slice(0, MAX_EDITED_TEXT) };
+    }
+    if (type === 'key' && (key === 'v' || key === 'escape')) return { type, key };
     return null;
 };
+
+export interface PreviewPatch {
+    id: string;
+    /** Applies the styles to every element with this class */
+    className?: string;
+    styles?: Record<string, string>;
+    text?: string;
+    attributes?: Record<string, string>;
+}
 
 type AppMessage =
     | ({ type: 'scrollBy'; dx: number; dy: number } & Point)
     | ({ type: 'scrollTo' } & Point)
-    | { type: 'describeArea'; id: string; rect: Rect };
+    | { type: 'describeArea'; id: string; rect: Rect }
+    | { type: 'selectMode'; on: boolean }
+    | { type: 'select'; id: string | null; tag?: string }
+    | ({ type: 'patch' } & PreviewPatch);
 
 export function sendToPreview(frame: HTMLIFrameElement | null, message: AppMessage) {
     // The sandboxed page has no origin that could be named

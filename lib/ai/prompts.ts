@@ -192,6 +192,39 @@ New elements must look like they were always part of this design.`,
     ].filter(Boolean).join('\n');
 }
 
+// --- One element ---
+
+export const THREE_VERSIONS = 'Make three clearly different versions.';
+
+export function elementPrompt(
+    { instruction, style, spec, context, versions }: {
+        instruction: string;
+        style?: string;
+        spec?: StyleSpec;
+        context: { html: string; css: string; variables: string };
+        versions: number;
+    }
+): string {
+    const reply = versions === 1
+        ? 'Return JSON: { "html": "...", "css": "..." }'
+        : `Return JSON: { "versions": [{ "html": "...", "css": "..." }] } with exactly ${versions} clearly different versions.`;
+
+    return [
+        `Change one element of an existing page. Keep the page's style.
+INSTRUCTION: ${instruction}`,
+        spec ? formatSpec(spec) : style && `STYLE: ${style}`,
+        context.variables && `VARIABLES:\n${context.variables}`,
+        `ELEMENT:\n${context.html}`,
+        context.css && `CSS FOR IT:\n${context.css}`,
+        `${reply}
+"html" replaces the element and has exactly one root element.
+"css" is added at the end of styles.css and only affects this element. It may be empty.
+Use selectors at least as specific as those in CSS FOR IT.
+Keep every id and data-* attribute, and the classes that scripts may use.
+Reuse the variables. Do not change anything outside the element.`
+    ].filter(Boolean).join('\n');
+}
+
 // --- Annotations ---
 
 const COLOR_NAMES: Record<string, string> = {

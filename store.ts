@@ -6,7 +6,7 @@
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 import { produce } from 'immer';
-import { AppState, Project, Variant, GlobalSettings, ArtifactCardConfig, GenerationSettings, FileAsset, StyleSpec, StreamState, Draft, EditorMode } from './types';
+import { AppState, Project, Variant, GlobalSettings, ArtifactCardConfig, GenerationSettings, FileAsset, StyleSpec, StreamState, Draft, EditorMode, ElementRequest, Suggestions } from './types';
 import { generateId } from './utils';
 import { languageOf } from './lib/ai/fileStream';
 import { AI_MODELS, DEFAULT_MODEL, migrateModels } from './config/models';
@@ -34,6 +34,12 @@ interface ProjectStore extends AppState {
     /** Running requests by variant ID. Kept apart from the projects, which are saved. */
     streams: Record<string, StreamState>;
     setStream: (variantId: string, stream: StreamState | undefined) => void;
+    /** Running requests that change one element, by variant ID. Never saved. */
+    elementRequests: Record<string, ElementRequest>;
+    setElementRequest: (variantId: string, request: ElementRequest | undefined) => void;
+    /** Versions of an element to choose from, by variant ID. Never saved. */
+    suggestions: Record<string, Suggestions>;
+    setSuggestions: (variantId: string, suggestions: Suggestions | undefined) => void;
     /** Drawings and text of annotations that were not applied yet, by variant ID. Never saved. */
     drafts: Record<string, Draft>;
     updateDraft: (variantId: string, update: (draft: Draft) => Partial<Draft>) => void;
@@ -73,6 +79,8 @@ interface ProjectStore extends AppState {
     /** Ctrl+S */
     saveByHand: (projectId: string, variantId: string) => void;
     restoreStep: (projectId: string, variantId: string, stepId: string) => void;
+    /** Changes files as one step that Undo takes back */
+    applyEdit: (projectId: string, variantId: string, files: FileAsset[], description: string) => void;
     undo: (projectId: string, variantId: string) => void;
     redo: (projectId: string, variantId: string) => void;
 
@@ -154,6 +162,22 @@ export const useProjectStore = create<ProjectStore>()(persist((set, get) => ({
     isSettingsOpen: false,
     streams: {},
     drafts: {},
+    elementRequests: {},
+    suggestions: {},
+
+    setElementRequest: (variantId, request) => {
+        const elementRequests = { ...get().elementRequests };
+        if (request) elementRequests[variantId] = request;
+        else delete elementRequests[variantId];
+        set({ elementRequests });
+    },
+
+    setSuggestions: (variantId, value) => {
+        const suggestions = { ...get().suggestions };
+        if (value) suggestions[variantId] = value;
+        else delete suggestions[variantId];
+        set({ suggestions });
+    },
 
     updateDraft: (variantId, update) => {
         const draft = get().drafts[variantId] ?? { shapes: [], text: '' };
@@ -509,6 +533,20 @@ export const useProjectStore = create<ProjectStore>()(persist((set, get) => ({
             if (hasUnsavedChanges(variant)) appendStep(variant, MANUAL_EDIT);
             applyStep(variant, step);
             appendStep(variant, `Restored: ${step.description.replace(/^(Restored: )+/, '')}`);
+        }));
+    },
+
+    applyEdit: (projectId, variantId, files, description) => {
+        // Earlier typing in the code editor stays a step of its own
+        get().commitManualChanges(projectId, variantId);
+        set(inVariant(projectId, variantId, variant => {
+            ensureBaseline(variant);
+            variant.currentFiles = files;
+            pushStep(variant, description);
+            if (variant.status === 'error') {
+                variant.status = 'idle';
+                delete variant.error;
+            }
         }));
     },
 

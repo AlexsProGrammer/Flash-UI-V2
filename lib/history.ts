@@ -16,7 +16,7 @@ export const MANUAL_SAVE = 'Manual Save';
 const copyFiles = (files: FileAsset[]): FileAsset[] => files.map(file => ({ ...file }));
 
 /** Open tabs don't count as a change. */
-function sameFiles(a: FileAsset[], b: FileAsset[]): boolean {
+export function sameFiles(a: FileAsset[], b: FileAsset[]): boolean {
     return a.length === b.length && a.every(file =>
         b.some(other => other.name === file.name && other.content === file.content));
 }

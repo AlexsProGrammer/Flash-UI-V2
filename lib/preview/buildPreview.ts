@@ -7,9 +7,7 @@
 
 import { FileAsset } from '../../types';
 import { BRIDGE_SCRIPT } from './bridge';
-
-/** `./css/a.css?v=2` and `/css/a.css` both refer to the file `css/a.css`. */
-const normalizePath = (path: string) => path.trim().replace(/[?#].*$/, '').replace(/^(\.?\/)+/, '');
+import { findFile, numberElements } from './elements';
 
 /** Anything without a scheme or host points at the project's own files. */
 const isLocalUrl = (url: string) => !/^\s*([a-z][a-z0-9+.-]*:|\/\/)/i.test(url);
@@ -19,16 +17,12 @@ const escapeScript = (code: string) => code.replace(/<\/script/gi, '<\\/script')
 const escapeStyle = (code: string) => code.replace(/<\/style/gi, '<\\/style');
 
 export function buildPreview(files: FileAsset[], { dark = false }: { dark?: boolean } = {}): string {
-    const findFile = (path: string) => {
-        const target = normalizePath(path);
-        return files.find(f => normalizePath(f.name) === target);
-    };
-
-    const html = findFile('index.html')?.content;
+    const html = findFile(files, 'index.html')?.content;
     if (!html) return '';
 
     // The parser also completes fragments that have no <html>, <head> or <body>
     const doc = new DOMParser().parseFromString(html, 'text/html');
+    numberElements(doc);
     const used = new Set<FileAsset>();
 
     const createStyle = (css: string) => {
@@ -43,7 +37,7 @@ export function buildPreview(files: FileAsset[], { dark = false }: { dark?: bool
         const href = link.getAttribute('href')!;
         if (!isLocalUrl(href)) return;
 
-        const file = findFile(href);
+        const file = findFile(files, href);
         if (!file) {
             link.remove();
             return;
@@ -59,7 +53,7 @@ export function buildPreview(files: FileAsset[], { dark = false }: { dark?: bool
         const src = script.getAttribute('src')!;
         if (!isLocalUrl(src)) return;
 
-        const file = findFile(src);
+        const file = findFile(files, src);
         script.remove();
         if (!file) return;
 
@@ -70,10 +64,10 @@ export function buildPreview(files: FileAsset[], { dark = false }: { dark?: bool
         doc.body.append(script);
     });
 
-    const styles = findFile('styles.css');
+    const styles = findFile(files, 'styles.css');
     if (styles && !used.has(styles)) doc.head.append(createStyle(styles.content));
 
-    const main = findFile('script.js');
+    const main = findFile(files, 'script.js');
     if (main && !used.has(main)) {
         const script = doc.createElement('script');
         script.textContent = escapeScript(main.content);

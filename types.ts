@@ -114,6 +114,24 @@ export interface Draft {
   text: string;
 }
 
+/** A running request that changes one element. */
+export interface ElementRequest {
+  elementId: string;
+  instruction: string;
+}
+
+/** Versions of an element that the user chooses from. */
+export interface Suggestions {
+  elementId: string;
+  instruction: string;
+  /** The files that the versions were made from */
+  base: FileAsset[];
+  /** All files, once per version */
+  options: FileAsset[][];
+  /** The version that the preview shows */
+  shown: number;
+}
+
 /** What a running request has written so far. Never saved. */
 export interface StreamState {
   step: string;
