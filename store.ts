@@ -6,11 +6,11 @@
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 import { produce } from 'immer';
-import { AppState, Project, Variant, GlobalSettings, ArtifactCardConfig, GenerationSettings, FileAsset, HistoryStep } from './types';
+import { AppState, Project, Variant, GlobalSettings, ArtifactCardConfig, GenerationSettings, FileAsset, HistoryStep, StyleSpec } from './types';
 import { generateId } from './utils';
 import { AI_MODELS, DEFAULT_MODEL, migrateModels } from './config/models';
 import {
-    DEFAULT_GEN_SETTINGS, capHistory, createRandomCards, pickRandomStyles, promoteOldestFork, settleVariant
+    DEFAULT_GEN_SETTINGS, capHistory, createDefaultCards, promoteOldestFork, settleVariant
 } from './lib/projectSchema';
 import { STORAGE_NAME, SavedState, finishLoading, projectStorage } from './lib/storage';
 import { convertModelsArrayToObject } from './utils/validateModels';
@@ -43,6 +43,7 @@ interface ProjectStore extends AppState {
     setVariantError: (projectId: string, variantId: string, error: Variant['error']) => void;
     setVariantModel: (projectId: string, variantId: string, model: string) => void;
     setPendingRequest: (projectId: string, variantId: string, request: Variant['pendingRequest']) => void;
+    setStyleSpec: (projectId: string, variantId: string, spec: StyleSpec) => void;
     
     // File Actions
     updateFile: (projectId: string, variantId: string, fileName: string, content: string) => void;
@@ -119,7 +120,7 @@ export const useProjectStore = create<ProjectStore>()(persist((set, get) => ({
             activeVariantId: null,
             variants: {},
             prompt: '',
-            cardConfigs: createRandomCards(), 
+            cardConfigs: createDefaultCards(),
             globalSettings: {
                 ...DEFAULT_GEN_SETTINGS,
                 // The default model may have been removed in Settings
@@ -201,6 +202,13 @@ export const useProjectStore = create<ProjectStore>()(persist((set, get) => ({
                     project.activeVariantId = variant.id;
                 }
             }
+        }));
+    },
+
+    setStyleSpec: (projectId, variantId, spec) => {
+        set(produce((state: AppState) => {
+            const variant = state.projects[projectId]?.variants[variantId];
+            if (variant) variant.styleSpec = spec;
         }));
     },
 
@@ -464,7 +472,7 @@ export const useProjectStore = create<ProjectStore>()(persist((set, get) => ({
             if (project && project.cardConfigs.length < 5) {
                 project.cardConfigs.push({
                     id: generateId(),
-                    styleDirective: pickRandomStyles(1)[0],
+                    styleDirective: '',
                     isGenerated: false
                 });
             }

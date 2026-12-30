@@ -15,13 +15,13 @@ import { showSuccess } from '../../utils/toastNotifications';
 import { requireApiKey, startNewVariant } from '../../lib/ai/jobs';
 import { useAttachedImages } from '../useAttachedImages';
 import { pickRandomStyles } from '../../lib/projectSchema';
+import { BoldnessPicker } from './BoldnessPicker';
 import { downloadProjectAsZip, exportProjectAsJson } from '../../lib/export';
 
 export const Dashboard = () => {
     const { 
         projects, activeProjectId, createProject, setViewMode, setActiveVariant,
-        renameProject
-    } = useProjectStore();
+        renameProject, updateProjectSettings } = useProjectStore();
 
     const [isRenaming, setIsRenaming] = useState(false);
     const [showNewDesignModal, setShowNewDesignModal] = useState(false);
@@ -47,7 +47,8 @@ export const Dashboard = () => {
     const usedStyles = () => Object.values(activeProject?.variants ?? {}).map(v => (v as Variant).styleDirective);
 
     const openNewDesignModal = () => {
-        setNewDesignTitle(pickRandomStyles(1, usedStyles())[0]);
+        // Empty leaves the style to the AI
+        setNewDesignTitle("");
         setShowNewDesignModal(true);
     };
 
@@ -247,7 +248,7 @@ export const Dashboard = () => {
                                         value={newDesignTitle}
                                         onChange={(e) => setNewDesignTitle(e.target.value)}
                                         className="flex-1 bg-black/20 border border-white/10 rounded px-3 py-2 text-sm text-white outline-none focus:border-indigo-500/50"
-                                        placeholder="e.g. Minimalist"
+                                        placeholder="Let the AI decide"
                                     />
                                     <button 
                                         onClick={randomizeNewDesignTitle}
@@ -258,6 +259,12 @@ export const Dashboard = () => {
                                     </button>
                                 </div>
                             </div>
+                            {activeProject && (
+                                <BoldnessPicker
+                                    value={activeProject.globalSettings.boldness}
+                                    onChange={boldness => updateProjectSettings(activeProject.id, { boldness })}
+                                />
+                            )}
                              <div>
                                 <label className="text-[10px] uppercase text-white/40 font-bold tracking-wider mb-2 block">Variant Name (Optional)</label>
                                 <input 

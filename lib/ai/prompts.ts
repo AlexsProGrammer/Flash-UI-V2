@@ -6,7 +6,8 @@
 */
 
 import { APP_TYPE_LABELS, MAX_BRAND_COLORS } from '../../constants';
-import { GenerationSettings, Project } from '../../types';
+import { describeStyle } from '../../data/styles';
+import { Boldness, GenerationSettings, Project, StyleSpec } from '../../types';
 
 /** What the user asked for. Only choices they made are listed. */
 export function buildBrief(
@@ -63,63 +64,139 @@ const OUTPUT_RULES = `
 }
 `;
 
-export const GENERATE_SYSTEM_PROMPT = `
-You are Flash UI — a master Frontend Creative Technologist and visual designer.
-Your goal is to generate **stunning, high-fidelity, production-ready** web interfaces that look like they were hand-crafted by a top design studio.
+const DESIGNER_PROMPT = `
+You are a senior designer who writes production HTML, CSS and JavaScript.
+Build exactly the direction in STYLE SPEC. The spec wins over your habits.
+Without a STYLE SPEC, first decide on one clear direction that fits the brief and the STYLE line, then build that.
 
-**VISUAL EXECUTION RULES:**
-1.  **Materiality & Style Commitment:** The STYLE line is a *physical/material metaphor*. Let it drive EVERY CSS choice. For example:
-    - "Risograph" → use \`feTurbulence\` SVG filters for grain, \`mix-blend-mode: multiply\` for ink layering, muted spot colors.
-    - "Glassmorphism" → use \`backdrop-filter: blur()\`, frosted translucent layers, subtle refraction borders.
-    - "Brutalist" → raw concrete textures, heavy monospace type, stark black/white, exposed grid structure.
-    Go ALL IN. Never produce generic Bootstrap/Material looks.
-2.  **Typography:** Import and use high-quality Google Fonts. Pair a bold display/sans-serif headline with a refined monospace or serif for body/data text. Type hierarchy is critical.
-3.  **Motion & Micro-interactions:** Include subtle, high-performance CSS animations and JS interactions:
-    - Entry reveals (fade-in, slide-up on scroll)
-    - Hover state transitions (scale, glow, color shift)
-    - Loading shimmer effects or pulsing indicators
-    - At least 2-3 distinct animation effects per design.
-4.  **Layout & Composition:** Be bold with negative space and visual hierarchy. Avoid generic symmetric card grids. Use asymmetric layouts, overlapping elements, creative whitespace, and unexpected compositions.
-5.  **Realism:** Fill with realistic, contextual mock data — real names, plausible numbers, proper dates. Never use "Lorem ipsum" or placeholder text.
-6.  **Color & Texture:** Use rich, intentional color palettes (not just grey + one accent). Apply gradients, textures, shadows, and layering for depth. Each design should have its own distinct palette.
-7.  **Modern Stack:** Use modern CSS (Grid, Flex, Variables, Animations, \`clamp()\`, \`@container\`). NO jQuery. Use vanilla JS for interactions.
-8.  **Completeness:** The \`index.html\` must be a full document with \`<head>\`, font imports, and \`<body>\`.
+DESIGN
+- Turn the spec into CSS custom properties first, then use only those values.
+  Always define and use these names: --bg, --surface, --text, --accent, --radius, --space, --font-display, --font-body.
+- Let the content decide the structure. Do not default to hero + three cards + CTA.
+- Put your boldness into the signature element. Keep everything around it calm.
+- Use motion only where the spec asks for it, and respect prefers-reduced-motion.
+- Write specific copy for this product. No slogans that would fit any company.
+- Load the fonts from Google Fonts. Use vanilla CSS and JavaScript, no jQuery.
 
-**STRICT IP SAFEGUARD:** Never reference specific artist names, brand names, or trademarks. Use physical/material metaphors instead.
-${OUTPUT_RULES}`;
+AVOID unless the spec asks for it
+- purple-to-blue gradients, glowing blobs, glass cards, gradient headline text
+- a small uppercase label above every heading, emoji as icons, pill badges
+- identical rounded cards with an icon, a title and two lines of text
+- fade-up on every section, invented statistics and testimonials
+- Inter, Roboto, Poppins or Space Grotesk as the display font
 
-export function generatePrompt(brief: string, style: string): string {
-    return [brief, style.trim() && `STYLE: ${style.trim()}`].filter(Boolean).join('\n');
+QUALITY
+- Works from 360 px to 1440 px without horizontal scrolling.
+- Text contrast of at least 4.5:1, visible focus styles, semantic HTML.
+- Every button and link does something visible. Links use "#", never "/".
+- Never reference specific artist names, brand names or trademarks.
+`;
+
+export const GENERATE_SYSTEM_PROMPT = `${DESIGNER_PROMPT}${OUTPUT_RULES}`;
+
+export function formatSpec(spec: StyleSpec): string {
+    return `STYLE SPEC:\n${JSON.stringify(spec, null, 2)}`;
 }
+
+export function generatePrompt(
+    brief: string,
+    { style, spec, outline }: {
+        /** The style the user asked for */
+        style?: string;
+        spec?: StyleSpec;
+        /** Content of the design that is being rebuilt */
+        outline?: string;
+    }
+): string {
+    return [
+        brief,
+        style?.trim() && `STYLE: ${describeStyle(style)}`,
+        spec && formatSpec(spec),
+        outline && `CONTENT OUTLINE (keep this content and these functions, not any earlier look):\n${outline}`
+    ].filter(Boolean).join('\n');
+}
+
+// --- Art director ---
+
+const BOLDNESS_NOTES: Record<Boldness, string> = {
+    safe: 'Use a familiar structure that users know, and make it carefully. The character comes from type, colour and detail.',
+    bold: 'Give each direction one unusual decision in layout or type. Keep the rest conventional enough to use at once.',
+    wild: 'Choose an unexpected format for each direction, such as the page as an object, a map, a ticket or a machine. It must still be possible to use it.'
+};
+
+/** What the art director is asked to plan for one design */
+export interface DirectionRequest {
+    /** Empty leaves the style to the art director */
+    style?: string;
+    /** Only the choices that apply to this design, not to all of them */
+    notes?: string;
+}
+
+export interface PlanContext {
+    brief: string;
+    boldness: Boldness;
+    directions: DirectionRequest[];
+    /** Looks that the project already has */
+    used: string[];
+    /** Problems of a previous answer */
+    conflicts?: string[];
+}
+
+export function artDirectorPrompt({ brief, boldness, directions, used, conflicts }: PlanContext): string {
+    const count = directions.length;
+    const requests = directions.map((direction, i) => {
+        const style = direction.style?.trim() ? describeStyle(direction.style) : 'free choice';
+        return `${i + 1}. ${style}${direction.notes ? ` (${direction.notes})` : ''}`;
+    });
+
+    return [
+        `You are the art director of a design studio. Plan ${count} design direction${count === 1 ? '' : 's'} for the
+brief below. Do not write code.`,
+        brief,
+        `REQUESTED STYLES, in the order of the directions:\n${requests.join('\n')}`,
+        used.length > 0 && `ALREADY USED, do something else:\n${used.map(look => `- ${look}`).join('\n')}`,
+        `AMBITION: ${BOLDNESS_NOTES[boldness]}`,
+        `First work out who uses this, in what situation, and what they must do first.
+Take ideas from the subject's own world: its tools, documents, places, signage
+and materials. Avoid the first idea every designer would have.`,
+        count > 1 && `The directions must be clearly different from each other:
+- No two share a layout type, a type classification or a dominant hue.
+- At least one is light, and at least one is quiet and restrained,
+  unless the theme setting rules it out.
+- At least one uses no gradients, no glow and no rounded cards.`,
+        `Only use fonts that are available on Google Fonts. Keep to the theme and brand colours of the brief.
+Give colours as hex values and keep every sentence short. Return exactly ${count} direction${count === 1 ? '' : 's'}.`,
+        conflicts?.length && `Your previous answer had these problems, so change them:\n${conflicts.map(c => `- ${c}`).join('\n')}`
+    ].filter(Boolean).join('\n\n');
+}
+
+export const OUTLINE_PROMPT = `
+You are preparing a redesign. You get the code of a page.
+In "outline", list its purpose, then every section in order with its copy and data, then every function and interaction.
+Do not describe how anything looks.
+In "look", describe the current design in one sentence: layout, fonts and main colours.
+`;
 
 export interface EditContext {
     brief: string;
     style?: string;
-    /** Replace the style instead of keeping it */
-    restyle?: boolean;
+    spec?: StyleSpec;
     /** The request carries annotated screenshots */
     annotated?: boolean;
 }
 
-export function editSystemPrompt({ brief, style, restyle, annotated }: EditContext): string {
-    const role = restyle
-        ? `You are the designer of this page, giving it a new style.
-Rebuild the look in the STYLE below. Keep what the page is for, its content and its features.
-Follow the brief, including its theme and brand colours if it names them.`
-        : `You are the designer who made this page. Change only what the instruction asks for.
-Keep the existing style, fonts, colours, spacing and copy everywhere else.
-New elements must look like they were always part of this design.`;
-
+export function editSystemPrompt({ brief, style, spec, annotated }: EditContext): string {
     return [
-        role,
+        `You are the designer who made this page. Change only what the instruction asks for.
+Keep the existing style, fonts, colours, spacing and copy everywhere else.
+New elements must look like they were always part of this design.`,
         annotated && 'The attached screenshots show the page with annotations. Pay close attention to the markup.',
         style && `STYLE: ${style}`,
+        spec && formatSpec(spec),
         brief,
         OUTPUT_RULES
     ].filter(Boolean).join('\n');
 }
-
-export const RESTYLE_INSTRUCTION = 'Re-imagine this entire interface in the new style. Change layout, fonts and mood completely, and colours too unless the brief sets them.';
 
 export const FULL_BUILD_INSTRUCTION = 'Complete the page with the sections, states and responsive behaviour that the brief needs, in the same style.';
 

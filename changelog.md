@@ -3,6 +3,21 @@
 
 All notable changes to the FlashUI project will be documented in this file.
 
+## [0.0.11] - 2026-12-30
+### Added
+- An art director step: before any code is written, one request plans all variants together, so they differ in layout, type, colour and mood. A plan with repeated layouts or headline fonts is asked for once more.
+- **Ambition** setting: Safe, Bold (default) or Wild.
+- While a design is built, its card shows the idea behind it and its colours.
+- Styles from seven new groups (editorial, utilitarian, playful, data-dense, quiet, print, wayfinding), each with a short description.
+- Ten fixed test prompts in `docs/test-prompts.md` for comparing prompt changes.
+
+### Changed
+- New projects, new cards and "Create New Design" leave the style to the AI. The dice still pick one, never a repeat and from different groups where possible.
+- The design prompt no longer asks every page for fades, glows and gradients, and tells the model to avoid common AI-page habits.
+- Feedback, forks and Full Build also send the design's direction.
+- Radical Variation rebuilds the page from an outline of its content in a different direction, without sending the old code to the designer.
+- A generation now takes one extra request for the whole batch, and Radical Variation takes two extra.
+
 ## [0.0.10] - 2026-12-30
 ### Added
 - An **Auto** theme, now the default, which leaves light or dark to the AI.

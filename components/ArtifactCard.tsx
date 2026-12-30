@@ -33,6 +33,9 @@ const ArtifactCard = React.memo(({
 
     const failedEmpty = !!variant.error && variant.currentFiles.length === 0;
 
+    const spec = variant.styleSpec;
+    const styleLabel = variant.styleDirective || spec?.name;
+
     const srcDoc = useMemo(() => buildPreview(variant.currentFiles ?? []), [variant.currentFiles]);
 
     return (
@@ -49,9 +52,9 @@ const ArtifactCard = React.memo(({
                         </span>
                     ) : null}
                     
-                    {variant.styleDirective && (
+                    {styleLabel && (
                         <span className="text-[9px] font-mono text-white/50 bg-white/5 px-1.5 py-0.5 rounded uppercase tracking-wider truncate border border-white/5">
-                            {variant.styleDirective}
+                            {styleLabel}
                         </span>
                     )}
                 </div>
@@ -79,6 +82,16 @@ const ArtifactCard = React.memo(({
                                  Cancel
                              </button>
                          </div>
+                        {spec && (
+                            <div className="mb-3 space-y-2">
+                                <p className="text-xs text-white/70 leading-relaxed">{spec.concept}</p>
+                                <div className="flex gap-1.5">
+                                    {[spec.colors.bg, spec.colors.surface, spec.colors.text, spec.colors.accent, ...spec.colors.extra.slice(0, 3)].map((color, i) => (
+                                        <span key={i} title={color} className="w-4 h-4 rounded-full border border-white/20" style={{ backgroundColor: color }} />
+                                    ))}
+                                </div>
+                            </div>
+                        )}
                         <pre ref={codeRef} className="text-[10px] font-mono text-green-400/80 overflow-hidden whitespace-pre-wrap break-all opacity-80 mask-image-b">
                             {variant.streamedCode || "Initializing..."}
                         </pre>

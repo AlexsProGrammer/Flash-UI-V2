@@ -12,6 +12,33 @@ export type ThemeMode = 'auto' | 'light' | 'dark' | 'system';
 export type AppType = 'landing_page' | 'dashboard' | 'mobile_app' | 'ecommerce' | 'blog' | 'custom';
 export type Framework = 'vanilla' | 'react' | 'vue';
 
+/** How far the art director may go from a familiar design */
+export type Boldness = 'safe' | 'bold' | 'wild';
+
+export type LayoutType =
+  | 'editorial' | 'split' | 'poster' | 'index-list' | 'dense-tool'
+  | 'horizontal' | 'single-column' | 'canvas' | 'document' | 'modular';
+
+/** One design direction, as planned by the art director. */
+export interface StyleSpec {
+  name: string;
+  /** One sentence tied to the subject */
+  concept: string;
+  layout: LayoutType;
+  /** What is large, what is small, where the eye goes */
+  composition: string;
+  type: { display: string; body: string; scale: number; notes: string };
+  colors: { bg: string; surface: string; text: string; accent: string; extra: string[] };
+  shape: { radius: string; border: string; shadow: string };
+  density: 'airy' | 'normal' | 'dense';
+  /** One signature interaction, or "none" */
+  motion: string;
+  /** The one detail people will remember */
+  signature: string;
+  /** Clichés to avoid in this direction */
+  avoid: string[];
+}
+
 export interface FileAsset {
   name: string;
   content: string;
@@ -28,6 +55,7 @@ export interface GenerationSettings {
     customAppType?: string; // For "Custom" selection
     framework: Framework;
     theme: ThemeMode;
+    boldness?: Boldness; // Missing means 'bold'
     colors?: string[]; // Preferred color palette
     customInstructions?: string;
 }
@@ -35,7 +63,7 @@ export interface GenerationSettings {
 export interface ArtifactCardConfig {
     id: string;
     name?: string; // Optional variant name
-    styleDirective: string; // e.g., "Minimalist", "Brutalist"
+    styleDirective: string; // e.g., "Minimalist", "Brutalist". Empty lets the AI decide
     isGenerated: boolean;
     // Overrides for specific cards
     settings?: Partial<GenerationSettings>;
@@ -53,6 +81,8 @@ export interface HistoryStep {
 /** The last AI request of a variant, saved so that Retry still works after a reload. */
 export type PendingRequest =
   | { kind: 'generate'; images?: string[] }
+  /** Radical Variation: a new design from the content of the parent */
+  | { kind: 'redesign'; styleDirective: string }
   | {
       kind: 'modify';
       message: string;
@@ -60,6 +90,7 @@ export type PendingRequest =
       instruction: string;
       /** Whose files are changed */
       source: 'current' | 'parent';
+      /** Only in data saved before 0.0.11, where it marks a Radical Variation */
       styleDirective?: string;
       images?: string[];
     };
@@ -71,6 +102,8 @@ export interface Variant {
   rootId?: string; // The ID of the original design this variant belongs to
   name: string; // e.g. "Kinetic Silhouette Balance"
   styleDirective?: string; // e.g. "Minimalist"
+  /** The direction this design was built from. Missing if the art director failed. */
+  styleSpec?: StyleSpec;
   /** The prompt this design was made from. Older designs use the project's. */
   prompt?: string;
   thumbnail?: string;

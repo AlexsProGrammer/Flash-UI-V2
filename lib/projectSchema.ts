@@ -7,13 +7,18 @@
 */
 
 import { z } from 'zod';
-import { RANDOM_STYLES } from '../constants';
+import { RANDOM_STYLES } from '../data/styles';
 import { DEFAULT_MODEL, migrateModelId } from '../config/models';
 import { ArtifactCardConfig, GenerationSettings, Project, Variant } from '../types';
 import { generateId } from '../utils';
 import { AiError } from './ai/errors';
 
 export const MAX_HISTORY = 50;
+
+export const LAYOUT_TYPES = [
+    'editorial', 'split', 'poster', 'index-list', 'dense-tool',
+    'horizontal', 'single-column', 'canvas', 'document', 'modular'
+] as const;
 
 export const DEFAULT_GEN_SETTINGS: GenerationSettings = {
     model: DEFAULT_MODEL,
@@ -22,21 +27,38 @@ export const DEFAULT_GEN_SETTINGS: GenerationSettings = {
     appType: 'landing_page',
     framework: 'vanilla',
     theme: 'auto',
+    boldness: 'bold',
     colors: []
 };
 
+/**
+ * Random style names that the project doesn't use yet, each from a different group
+ * where that is possible.
+ */
 export function pickRandomStyles(count: number, exclude: (string | undefined)[] = []): string[] {
-    const unused = RANDOM_STYLES.filter(style => !exclude.includes(style));
-    const shuffled = (unused.length >= count ? unused : [...RANDOM_STYLES]).sort(() => Math.random() - 0.5);
-    return shuffled.slice(0, count);
+    const usedGroups = new Set(RANDOM_STYLES.filter(s => exclude.includes(s.name)).map(s => s.group));
+    let pool = RANDOM_STYLES.filter(s => !exclude.includes(s.name));
+    if (pool.length < count) pool = [...RANDOM_STYLES];
+
+    const picked: string[] = [];
+    while (picked.length < count && pool.length > 0) {
+        const fresh = pool.filter(s => !usedGroups.has(s.group));
+        const from = fresh.length > 0 ? fresh : pool;
+        // Group first, so that large groups are not picked more often
+        const groups = [...new Set(from.map(s => s.group))];
+        const group = groups[Math.floor(Math.random() * groups.length)];
+        const inGroup = from.filter(s => s.group === group);
+        const style = inGroup[Math.floor(Math.random() * inGroup.length)];
+        picked.push(style.name);
+        usedGroups.add(group);
+        pool = pool.filter(s => s !== style);
+    }
+    return picked;
 }
 
-export function createRandomCards(): ArtifactCardConfig[] {
-    return pickRandomStyles(3).map((style, i) => ({
-        id: `c${i + 1}`,
-        styleDirective: style,
-        isGenerated: false
-    }));
+/** The cards of a new project leave every style to the AI. */
+export function createDefaultCards(): ArtifactCardConfig[] {
+    return [1, 2, 3].map(i => ({ id: `c${i}`, styleDirective: '', isGenerated: false }));
 }
 
 /** Ends a request that is no longer running. Returns the variant for convenience. */
@@ -84,6 +106,7 @@ const settingsShape = {
     customAppType: z.string().optional(),
     framework: z.enum(['vanilla', 'react', 'vue']),
     theme: z.enum(['auto', 'light', 'dark', 'system']),
+    boldness: z.enum(['safe', 'bold', 'wild']).optional(),
     colors: z.array(z.string()).optional(),
     customInstructions: z.string().optional()
 };
@@ -97,6 +120,23 @@ const settings = z.object({
     framework: settingsShape.framework.default(DEFAULT_GEN_SETTINGS.framework),
     theme: settingsShape.theme.default(DEFAULT_GEN_SETTINGS.theme)
 }).prefault({});
+
+export const styleSpecSchema = z.object({
+    name: z.string(),
+    concept: z.string(),
+    layout: z.enum(LAYOUT_TYPES),
+    composition: z.string(),
+    type: z.object({ display: z.string(), body: z.string(), scale: z.number(), notes: z.string() }),
+    colors: z.object({
+        bg: z.string(), surface: z.string(), text: z.string(), accent: z.string(),
+        extra: z.array(z.string()).default([])
+    }),
+    shape: z.object({ radius: z.string(), border: z.string(), shadow: z.string() }),
+    density: z.enum(['airy', 'normal', 'dense']),
+    motion: z.string(),
+    signature: z.string(),
+    avoid: z.array(z.string()).default([])
+});
 
 const file = z.object({
     name: z.string().min(1),
@@ -119,6 +159,7 @@ const images = z.array(z.string()).optional();
 
 const pendingRequest = z.discriminatedUnion('kind', [
     z.object({ kind: z.literal('generate'), images }),
+    z.object({ kind: z.literal('redesign'), styleDirective: z.string() }),
     z.object({
         kind: z.literal('modify'),
         message: z.string(),
@@ -135,6 +176,7 @@ const variant = z.object({
     rootId: z.string().optional(),
     name: z.string().default(''),
     styleDirective: z.string().optional(),
+    styleSpec: styleSpecSchema.optional(),
     prompt: z.string().optional(),
     thumbnail: z.string().optional(),
     currentFiles: z.array(file).default([]),
@@ -163,7 +205,7 @@ const project = z.object({
     activeVariantId: z.string().nullable().default(null),
     variants: z.record(z.string(), variant),
     prompt: z.string().default(''),
-    cardConfigs: z.array(card).default(createRandomCards),
+    cardConfigs: z.array(card).default(createDefaultCards),
     globalSettings: settings
 });
 

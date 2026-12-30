@@ -12,7 +12,9 @@ import { cn } from '../../utils';
 import { showSuccess, showError } from '../../utils/toastNotifications';
 import { startBrief } from '../../lib/ai/jobs';
 import { useAttachedImages } from '../useAttachedImages';
-import { APP_TYPE_LABELS, INITIAL_PLACEHOLDERS, MAX_BRAND_COLORS, RANDOM_STYLES } from '../../constants';
+import { APP_TYPE_LABELS, INITIAL_PLACEHOLDERS, MAX_BRAND_COLORS } from '../../constants';
+import { pickRandomStyles } from '../../lib/projectSchema';
+import { BoldnessPicker } from './BoldnessPicker';
 import { importProjectsFromJson } from '../../lib/export';
 import { AppType } from '../../types';
 import { convertModelsObjectToArray } from '../../utils/validateModels';
@@ -115,7 +117,11 @@ export const InputDeck = () => {
     const canGenerate = !!activeProject.prompt.trim() && !missingCustomType;
 
     const handleRandomizeStyle = (cardId: string) => {
-        const randomStyle = RANDOM_STYLES[Math.floor(Math.random() * RANDOM_STYLES.length)];
+        const usedStyles = [
+            ...activeProject.cardConfigs.map(c => c.styleDirective),
+            ...Object.values(activeProject.variants).map(v => v.styleDirective)
+        ];
+        const [randomStyle] = pickRandomStyles(1, usedStyles);
         updateCardConfig(activeProject.id, cardId, { styleDirective: randomStyle });
     };
 
@@ -291,6 +297,10 @@ export const InputDeck = () => {
                                 )}
                             </div>
                             <div className="space-y-4">
+                                <BoldnessPicker
+                                    value={activeProject.globalSettings.boldness}
+                                    onChange={boldness => updateProjectSettings(activeProject.id, { boldness })}
+                                />
                                 <div>
                                     <label className="text-[10px] uppercase text-white/40 font-bold tracking-wider mb-2 block">Theme Mode</label>
                                     <div className="flex bg-white/5 p-1 rounded-lg inline-flex">
@@ -449,7 +459,8 @@ export const InputDeck = () => {
                                     value={card.styleDirective}
                                     onChange={(e) => updateCardConfig(activeProject.id, card.id, { styleDirective: e.target.value })}
                                     className="w-full bg-black/20 border border-white/5 rounded-lg px-3 py-2 text-sm text-white/90 focus:border-indigo-500/50 outline-none transition-colors placeholder:text-white/10 pl-8"
-                                    placeholder="e.g. Minimalist, Brutalist..."
+                                    placeholder="Let the AI decide"
+                                    aria-label="Style directive. Leave empty to let the AI decide"
                                 />
                                 <div className="absolute left-3 top-2.5 text-white/20">
                                     <Palette size={14} />

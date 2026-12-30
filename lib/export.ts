@@ -37,7 +37,7 @@ export const downloadProjectAsZip = async (project: Project) => {
 
     // The number keeps folders apart when designs share a name
     Object.values(project.variants).forEach((variant, i) => {
-        const name = slug(variant.name || variant.styleDirective || '') || 'design';
+        const name = slug(variant.name || variant.styleDirective || variant.styleSpec?.name || '') || 'design';
         addFiles(root.folder(`${String(i + 1).padStart(2, '0')}-${name}`)!, variant);
     });
 

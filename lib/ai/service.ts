@@ -3,12 +3,16 @@
  * SPDX-License-Identifier: Apache-2.0
 */
 
-import { GenerateContentResponse, GoogleGenAI } from "@google/genai";
-import { FileAsset, GenerationSettings } from '../../types';
+import { GenerateContentResponse, GoogleGenAI, Schema, Type } from "@google/genai";
+import { z } from 'zod';
+import { FileAsset, GenerationSettings, StyleSpec } from '../../types';
+import { LAYOUT_TYPES, styleSpecSchema } from '../projectSchema';
 import { DEFAULT_MODEL, TITLE_MODEL, migrateModelId } from '../../config/models';
 import { toInlineData } from './images';
 import { AiError } from './errors';
-import { EditContext, GENERATE_SYSTEM_PROMPT, TITLE_PROMPT, editSystemPrompt } from './prompts';
+import {
+  EditContext, GENERATE_SYSTEM_PROMPT, OUTLINE_PROMPT, PlanContext, TITLE_PROMPT, artDirectorPrompt, editSystemPrompt
+} from './prompts';
 
 export interface AvailableModel {
   id: string;
@@ -21,6 +25,34 @@ export type KeyTestResult =
 
 // Finish reasons that mean the model refused, not that something broke
 const BLOCKED_REASONS = ['SAFETY', 'RECITATION', 'BLOCKLIST', 'PROHIBITED_CONTENT', 'SPII', 'IMAGE_SAFETY'];
+
+const text = { type: Type.STRING };
+
+/** A schema object with every property required */
+const object = (properties: Record<string, Schema>): Schema =>
+  ({ type: Type.OBJECT, properties, required: Object.keys(properties) });
+
+const PLAN_SCHEMA = object({
+  directions: {
+    type: Type.ARRAY,
+    items: object({
+      name: text,
+      concept: text,
+      layout: { type: Type.STRING, enum: [...LAYOUT_TYPES] },
+      composition: text,
+      type: object({ display: text, body: text, scale: { type: Type.NUMBER }, notes: text }),
+      colors: object({ bg: text, surface: text, text, accent: text, extra: { type: Type.ARRAY, items: text } }),
+      shape: object({ radius: text, border: text, shadow: text }),
+      density: { type: Type.STRING, enum: ['airy', 'normal', 'dense'] },
+      motion: text,
+      signature: text,
+      avoid: { type: Type.ARRAY, items: text }
+    })
+  }
+});
+
+const fileContext = (files: FileAsset[]) =>
+  files.map(f => `File: ${f.name}\n\`\`\`${f.language}\n${f.content}\n\`\`\``).join('\n\n');
 
 export class AiService {
   private getClient(apiKey: string) {
@@ -86,8 +118,8 @@ export class AiService {
     return text.substring(start, end + 1);
   }
 
-  /** Returns the files of a reply. Throws an AiError if it is not a usable design. */
-  private readFiles(response: GenerateContentResponse): FileAsset[] {
+  /** Returns the JSON of a reply. Throws an AiError if there is none. */
+  private readJson(response: GenerateContentResponse): any {
     const candidate = response.candidates?.[0];
     const reason = String(candidate?.finishReason ?? '');
     if (response.promptFeedback?.blockReason || !candidate || BLOCKED_REASONS.includes(reason)) {
@@ -96,13 +128,16 @@ export class AiService {
     // Checked before the text, which is half a document at this point
     if (reason === 'MAX_TOKENS') throw new AiError('cut-off');
 
-    let data: any;
     try {
-      data = JSON.parse(this.cleanJson(response.text ?? ''));
+      return JSON.parse(this.cleanJson(response.text ?? ''));
     } catch (e) {
       throw new AiError('invalid', undefined, undefined, { cause: e });
     }
+  }
 
+  /** Returns the files of a reply. Throws an AiError if it is not a usable design. */
+  private readFiles(response: GenerateContentResponse): FileAsset[] {
+    const data = this.readJson(response);
     const files: any[] = Array.isArray(data?.files) ? data.files : [];
     const complete = files.every(f => typeof f?.name === 'string' && typeof f.content === 'string');
     if (!complete || !files.some(f => f.name === 'index.html' && f.content.trim())) {
@@ -164,6 +199,64 @@ export class AiService {
     return this.readFiles(response);
   }
 
+  /** The art director: plans one direction per requested design, without code. */
+  async planStyles(
+    context: PlanContext,
+    settings: GenerationSettings,
+    apiKey: string,
+    { images, signal }: { images?: string[]; signal?: AbortSignal } = {}
+  ): Promise<StyleSpec[]> {
+    this.requireKey(apiKey);
+
+    const contents: any = [{ text: artDirectorPrompt(context) }];
+    images?.forEach(img => contents.push(toInlineData(img)));
+
+    const response = await this.getClient(apiKey).models.generateContent({
+        model: this.resolveModel(settings),
+        contents,
+        config: {
+            responseMimeType: "application/json",
+            responseSchema: PLAN_SCHEMA,
+            abortSignal: signal
+        }
+    });
+
+    const plan = z.object({ directions: z.array(styleSpecSchema) }).safeParse(this.readJson(response));
+    if (!plan.success || plan.data.directions.length < context.directions.length) {
+      throw new AiError('invalid');
+    }
+    return plan.data.directions.slice(0, context.directions.length) as StyleSpec[];
+  }
+
+  /** Describes what a page contains and how it looks, to rebuild it in another style. */
+  async outlineContent(
+    files: FileAsset[],
+    settings: GenerationSettings,
+    apiKey: string,
+    { signal }: { signal?: AbortSignal } = {}
+  ): Promise<{ outline: string; look: string }> {
+    this.requireKey(apiKey);
+
+    const response = await this.getClient(apiKey).models.generateContent({
+        model: this.resolveModel(settings),
+        contents: [{ text: fileContext(files) }],
+        config: {
+            systemInstruction: OUTLINE_PROMPT,
+            responseMimeType: "application/json",
+            responseSchema: {
+                type: Type.OBJECT,
+                properties: { outline: { type: Type.STRING }, look: { type: Type.STRING } },
+                required: ['outline', 'look']
+            },
+            abortSignal: signal
+        }
+    });
+
+    const data = z.object({ outline: z.string().min(1), look: z.string() }).safeParse(this.readJson(response));
+    if (!data.success) throw new AiError('invalid');
+    return data.data;
+  }
+
   async modifyCode(
     currentFiles: FileAsset[], 
     instruction: string, 
@@ -175,10 +268,9 @@ export class AiService {
     this.requireKey(apiKey);
     
     const client = this.getClient(apiKey);
-    const context = currentFiles.map(f => `File: ${f.name}\n\`\`\`${f.language}\n${f.content}\n\`\`\``).join('\n\n');
 
     const contents: any = [
-        { text: `Current Code:\n${context}\n\nInstruction: ${instruction}` }
+        { text: `Current Code:\n${fileContext(currentFiles)}\n\nInstruction: ${instruction}` }
     ];
 
     images?.forEach(img => contents.push(toInlineData(img)));

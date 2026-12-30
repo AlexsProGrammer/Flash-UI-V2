@@ -13,7 +13,7 @@ import { cn } from '../../utils';
 import { Variant } from '../../types';
 import { showSuccess, showUndo } from '../../utils/toastNotifications';
 import { requireApiKey, startDerivedVariant } from '../../lib/ai/jobs';
-import { RANDOM_STYLES } from '../../constants';
+import { pickRandomStyles } from '../../lib/projectSchema';
 import { downloadVariantAsZip } from '../../lib/export';
 
 export const Sidebar = () => {
@@ -60,6 +60,7 @@ export const Sidebar = () => {
     const getVariantDisplayName = (v: Variant) => {
         if (v.name && v.name.trim().length > 0) return v.name;
         if (v.styleDirective && v.styleDirective.trim().length > 0) return v.styleDirective;
+        if (v.styleSpec?.name) return v.styleSpec.name;
         return 'Untitled';
     };
 
@@ -81,7 +82,8 @@ export const Sidebar = () => {
 
     const handleRandomVariation = () => {
         if (!variant) return;
-        const styleDirective = RANDOM_STYLES[Math.floor(Math.random() * RANDOM_STYLES.length)];
+        const usedStyles = Object.values(project.variants).map(v => (v as Variant).styleDirective);
+        const [styleDirective] = pickRandomStyles(1, usedStyles);
         startDerivedVariant(project.id, variant.id, { kind: 'restyle', styleDirective });
     };
 
@@ -183,7 +185,7 @@ export const Sidebar = () => {
                         )
                     )}
                 </div>
-                {variant?.styleDirective && <span className="inline-block bg-white/5 text-white/50 text-[10px] px-2 py-0.5 rounded border border-white/5 truncate max-w-full">{variant.styleDirective}</span>}
+                {(variant?.styleDirective || variant?.styleSpec) && <span className="inline-block bg-white/5 text-white/50 text-[10px] px-2 py-0.5 rounded border border-white/5 truncate max-w-full" title={variant.styleSpec?.concept}>{variant.styleDirective || variant.styleSpec?.name}</span>}
             </div>
 
             {/* Tabs */}
