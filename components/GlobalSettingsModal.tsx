@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
 */
 
-import React, { useState, useRef } from 'react';
+import { useState, useRef } from 'react';
 import { useProjectStore } from '../store';
 import { useShallow } from 'zustand/react/shallow';
 import { Key, Check, Zap, Plus } from 'lucide-react';
@@ -73,7 +73,7 @@ const SettingsDialog = () => {
     };
 
     const handleUseServerKey = () => {
-        setApiKey('gemini', '');
+        setApiKey('');
         handleKeyChange('');
         showSuccess('Using the server key');
     };
@@ -116,7 +116,7 @@ const SettingsDialog = () => {
             return;
         }
 
-        setApiKey('gemini', geminiKey);
+        setApiKey(geminiKey);
         updateModels(models);
         showSuccess("Settings saved successfully!");
         toggleSettingsModal(false);

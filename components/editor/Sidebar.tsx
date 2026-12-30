@@ -7,7 +7,7 @@ import React, { useState, useMemo, useRef } from 'react';
 import { useProjectStore } from '../../store';
 import { useShallow } from 'zustand/react/shallow';
 import { 
-    ChevronLeft, Layers, Plus, MoreHorizontal, GitBranch, CheckCircle, Trash2, Edit2, Maximize,
+    ChevronLeft, Layers, Plus, MoreHorizontal, GitBranch, CheckCircle, Trash2, Edit2,
     File, FileCode, FileType, Monitor, Code, Columns2, Zap, Dices, Download, Bookmark, Palette, Shapes
 } from 'lucide-react';
 import { cn } from '../../utils';
@@ -25,18 +25,16 @@ import { downloadVariantAsZip } from '../../lib/export';
 import { Dialog } from '../ui/Dialog';
 import { IconButton } from '../ui/IconButton';
 
-const MENU_ITEM = "w-full text-left px-3 py-2 text-xs text-white/70 hover:bg-white/5 hover:text-white flex items-center gap-2";
 const ICON = "flex items-center justify-center p-1 rounded text-white/60 hover:text-white hover:bg-white/10";
 
 /** `onNavigate` is called when something is chosen that shows in the main area. */
 export const Sidebar = ({ onNavigate }: { onNavigate: () => void }) => {
-    const { setViewMode, setActiveVariant, deleteVariant, renameVariant, updateFile, addFile, deleteFile, renameFile, toggleFileOpen, setEditorMode, setActiveFile, editorMode } = useProjectStore(
+    const { setViewMode, setActiveVariant, deleteVariant, renameVariant, addFile, deleteFile, renameFile, toggleFileOpen, setEditorMode, setActiveFile, editorMode } = useProjectStore(
         useShallow(s => ({
             setViewMode: s.setViewMode,
             setActiveVariant: s.setActiveVariant,
             deleteVariant: s.deleteVariant,
             renameVariant: s.renameVariant,
-            updateFile: s.updateFile,
             addFile: s.addFile,
             deleteFile: s.deleteFile,
             renameFile: s.renameFile,
@@ -51,7 +49,7 @@ export const Sidebar = ({ onNavigate }: { onNavigate: () => void }) => {
     // Style dialogs, by the variant they are about
     const [savingStyleOf, setSavingStyleOf] = useState<string | null>(null);
     const [applyingStyleTo, setApplyingStyleTo] = useState<string | null>(null);
-    // Variant State
+    // Variant State. Set while a name is edited in the list, not in the header.
     const [editingId, setEditingId] = useState<string | null>(null);
     const [editName, setEditName] = useState("");
     const [menuOpenId, setMenuOpenId] = useState<string | null>(null);
@@ -167,7 +165,7 @@ export const Sidebar = ({ onNavigate }: { onNavigate: () => void }) => {
         else renameFile(project.id, variant.id, editingFile, name);
     };
     const startRename = (e: React.MouseEvent, variant: Variant) => {
-        e.stopPropagation(); setEditingId(variant.id); setEditName(variant.name); setMenuOpenId(null);
+        e.stopPropagation(); setEditingId(variant.id); setEditName(variantName(variant)); setMenuOpenId(null);
     };
     const submitRename = () => {
         if (editingId && editName.trim()) renameVariant(project.id, editingId, editName);
@@ -180,7 +178,7 @@ export const Sidebar = ({ onNavigate }: { onNavigate: () => void }) => {
         if (undo) showUndo(`Deleted "${getVariantDisplayName(v)}"`, undo);
     };
 
-    const submitHeaderRename = (e: React.FocusEvent<HTMLInputElement> | React.KeyboardEvent) => {
+    const submitHeaderRename = () => {
         if (variant && editName.trim()) renameVariant(project.id, variant.id, editName);
         setIsRenamingHeader(false);
     };
@@ -226,7 +224,7 @@ export const Sidebar = ({ onNavigate }: { onNavigate: () => void }) => {
                 <div className="mb-2">
                     {variant && (
                         isRenamingHeader ? (
-                            <input autoFocus type="text" value={editName} onChange={(e) => setEditName(e.target.value)} onBlur={submitHeaderRename} aria-label="Design name" onKeyDown={(e) => { if (e.key === 'Enter') submitHeaderRename(e); else if (e.key === 'Escape') { e.preventDefault(); setIsRenamingHeader(false); } }} className="w-full bg-black/50 border border-indigo-500/50 rounded px-1 py-0.5 text-sm font-semibold text-white outline-none" />
+                            <input autoFocus type="text" value={editName} onChange={(e) => setEditName(e.target.value)} onBlur={submitHeaderRename} aria-label="Design name" onKeyDown={(e) => { if (e.key === 'Enter') submitHeaderRename(); else if (e.key === 'Escape') { e.preventDefault(); setIsRenamingHeader(false); } }} className="w-full bg-black/50 border border-indigo-500/50 rounded px-1 py-0.5 text-sm font-semibold text-white outline-none" />
                         ) : (
                             <div className="group flex items-center gap-2">
                                 <h2 className={cn("font-semibold text-sm min-w-0", !variant.name && !variant.styleDirective ? "text-white/60 italic" : "text-white/90")}>
@@ -278,21 +276,38 @@ export const Sidebar = ({ onNavigate }: { onNavigate: () => void }) => {
                                 }}
                                 className={cn("group relative flex items-center gap-1 pr-2 rounded-md border transition-all", project.activeVariantId === v.id ? "bg-white/10 border-white/10" : "bg-transparent border-transparent hover:bg-white/5")}
                             >
-                                <button
-                                    onClick={() => { setActiveVariant(project.id, v.id); onNavigate(); }}
-                                    aria-pressed={project.activeVariantId === v.id}
-                                    className="flex-1 min-w-0 flex items-center gap-3 p-2 text-left rounded-md"
-                                >
-                                    <span aria-hidden className="w-8 h-8 rounded bg-gradient-to-br from-indigo-500/20 to-purple-500/20 flex items-center justify-center border border-white/5 relative shrink-0">
-                                        <span className="text-[10px] font-bold text-indigo-300">
-                                            {(getVariantDisplayName(v)).charAt(0)}
+                                {editingId === v.id ? (
+                                    <input
+                                        autoFocus
+                                        type="text"
+                                        value={editName}
+                                        aria-label="New design name"
+                                        onChange={e => setEditName(e.target.value)}
+                                        onFocus={e => e.target.select()}
+                                        onBlur={submitRename}
+                                        onKeyDown={e => {
+                                            if (e.key === 'Enter') submitRename();
+                                            else if (e.key === 'Escape') { e.preventDefault(); setEditingId(null); }
+                                        }}
+                                        className="flex-1 min-w-0 m-2 bg-black/50 border border-indigo-500/50 rounded px-1 py-0.5 text-xs text-white outline-none"
+                                    />
+                                ) : (
+                                    <button
+                                        onClick={() => { setActiveVariant(project.id, v.id); onNavigate(); }}
+                                        aria-pressed={project.activeVariantId === v.id}
+                                        className="flex-1 min-w-0 flex items-center gap-3 p-2 text-left rounded-md"
+                                    >
+                                        <span aria-hidden className="w-8 h-8 rounded bg-gradient-to-br from-indigo-500/20 to-purple-500/20 flex items-center justify-center border border-white/5 relative shrink-0">
+                                            <span className="text-[10px] font-bold text-indigo-300">
+                                                {(getVariantDisplayName(v)).charAt(0)}
+                                            </span>
+                                            {project.activeVariantId === v.id && <span className="absolute -top-1 -right-1"><CheckCircle size={10} className="text-green-500 fill-black" /></span>}
                                         </span>
-                                        {project.activeVariantId === v.id && <span className="absolute -top-1 -right-1"><CheckCircle size={10} className="text-green-500 fill-black" /></span>}
-                                    </span>
-                                    <span className={cn("flex-1 min-w-0 text-xs font-medium truncate", project.activeVariantId === v.id ? "text-white" : "text-white/70")}>
-                                        {getVariantDisplayName(v)}
-                                    </span>
-                                </button>
+                                        <span className={cn("flex-1 min-w-0 text-xs font-medium truncate", project.activeVariantId === v.id ? "text-white" : "text-white/70")}>
+                                            {getVariantDisplayName(v)}
+                                        </span>
+                                    </button>
+                                )}
                                 <IconButton
                                     id={`variant-menu-${v.id}`}
                                     label={`Actions for ${getVariantDisplayName(v)}`}

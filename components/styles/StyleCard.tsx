@@ -26,9 +26,10 @@ const loaded = new Set<string>();
 
 /** Loads fonts from Google Fonts for the samples. A name that isn't there is ignored. */
 function useFonts(...fonts: string[]) {
-    const names = fonts.map(fontName);
+    // A string, so that the effect runs again only for other names
+    const names = fonts.map(fontName).join('|');
     useEffect(() => {
-        names.forEach(name => {
+        names.split('|').forEach(name => {
             if (!/^[a-z0-9 ]{1,60}$/i.test(name) || loaded.has(name)) return;
             loaded.add(name);
             const link = document.createElement('link');
@@ -36,7 +37,7 @@ function useFonts(...fonts: string[]) {
             link.href = `https://fonts.googleapis.com/css2?family=${name.replace(/ /g, '+')}&display=swap`;
             document.head.append(link);
         });
-    }, [names.join('|')]);
+    }, [names]);
 }
 
 /** A style at a glance: colours, fonts, layout and idea. */

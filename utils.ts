@@ -11,11 +11,3 @@ export function cn(...inputs: ClassValue[]) {
 }
 
 export const generateId = () => Date.now().toString(36) + Math.random().toString(36).substring(2);
-
-export const debounce = <T extends (...args: any[]) => void>(func: T, wait: number) => {
-    let timeout: ReturnType<typeof setTimeout>;
-    return (...args: Parameters<T>) => {
-        clearTimeout(timeout);
-        timeout = setTimeout(() => func(...args), wait);
-    };
-};

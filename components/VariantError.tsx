@@ -3,7 +3,6 @@
  * SPDX-License-Identifier: Apache-2.0
 */
 
-import React from 'react';
 import { AlertTriangle } from 'lucide-react';
 import { useProjectStore } from '../store';
 import { useShallow } from 'zustand/react/shallow';

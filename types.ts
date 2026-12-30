@@ -5,12 +5,9 @@
 
 import type { AiErrorKind } from './lib/ai/errors';
 
-export type AiProvider = 'gemini' | 'openrouter' | 'local';
-export type DeviceType = 'desktop' | 'tablet' | 'mobile';
 /** 'system' is only found in old projects and means the same as 'auto' */
 export type ThemeMode = 'auto' | 'light' | 'dark' | 'system';
 export type AppType = 'landing_page' | 'dashboard' | 'mobile_app' | 'ecommerce' | 'blog' | 'custom';
-export type Framework = 'vanilla' | 'react' | 'vue';
 
 /** How far the art director may go from a familiar design */
 export type Boldness = 'safe' | 'bold' | 'wild';
@@ -67,10 +64,8 @@ export interface FileAsset {
 export interface GenerationSettings {
     model: string;
     temperature: number;
-    provider: AiProvider;
     appType: AppType;
     customAppType?: string; // For "Custom" selection
-    framework: Framework;
     theme: ThemeMode;
     boldness?: Boldness; // Missing means 'bold'
     colors?: string[]; // Preferred color palette
@@ -198,10 +193,8 @@ export interface Project {
 }
 
 export interface GlobalSettings {
-    defaultProvider: AiProvider;
     apiKeys: {
         gemini?: string;
-        openrouter?: string;
     };
     theme: ThemeMode;
     models: Record<string, string>; // { "model-id": "Display Name" }

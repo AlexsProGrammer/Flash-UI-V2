@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
 */
 
-import React, { useState } from 'react';
+import { useState } from 'react';
 import { mixStyles, requireApiKey } from '../../lib/ai/jobs';
 import { MIX_GROUPS, MixChoice } from '../../lib/ai/styles';
 import { SavedStyle } from '../../types';

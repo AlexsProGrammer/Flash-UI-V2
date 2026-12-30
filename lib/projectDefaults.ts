@@ -21,9 +21,7 @@ export const LAYOUT_TYPES = [
 export const DEFAULT_GEN_SETTINGS: GenerationSettings = {
     model: DEFAULT_MODEL,
     temperature: 1.0,
-    provider: 'gemini',
     appType: 'landing_page',
-    framework: 'vanilla',
     theme: 'auto',
     boldness: 'bold',
     colors: []

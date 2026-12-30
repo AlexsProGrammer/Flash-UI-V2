@@ -19,10 +19,8 @@ import {
 const settingsShape = {
     model: z.string(),
     temperature: z.number(),
-    provider: z.enum(['gemini', 'openrouter', 'local']),
     appType: z.enum(['landing_page', 'dashboard', 'mobile_app', 'ecommerce', 'blog', 'custom']),
     customAppType: z.string().optional(),
-    framework: z.enum(['vanilla', 'react', 'vue']),
     theme: z.enum(['auto', 'light', 'dark', 'system']),
     boldness: z.enum(['safe', 'bold', 'wild']).optional(),
     colors: z.array(z.string()).optional(),
@@ -33,9 +31,7 @@ const settings = z.object({
     ...settingsShape,
     model: settingsShape.model.default(DEFAULT_GEN_SETTINGS.model),
     temperature: settingsShape.temperature.default(DEFAULT_GEN_SETTINGS.temperature),
-    provider: settingsShape.provider.default(DEFAULT_GEN_SETTINGS.provider),
     appType: settingsShape.appType.default(DEFAULT_GEN_SETTINGS.appType),
-    framework: settingsShape.framework.default(DEFAULT_GEN_SETTINGS.framework),
     theme: settingsShape.theme.default(DEFAULT_GEN_SETTINGS.theme)
 }).prefault({});
 

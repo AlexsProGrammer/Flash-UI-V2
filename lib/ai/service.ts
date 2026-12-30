@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
 */
 
-import { GenerateContentParameters, GenerateContentResponse, GoogleGenAI, Schema, Type } from "@google/genai";
+import { GenerateContentParameters, GenerateContentResponse, GoogleGenAI, Part, Schema, Type } from "@google/genai";
 import { z } from 'zod';
 import { FileAsset, GenerationSettings, StyleSpec } from '../../types';
 import { LAYOUT_TYPES } from '../projectDefaults';
@@ -56,6 +56,11 @@ const SPEC_SCHEMA = object({
 });
 
 const PLAN_SCHEMA = object({ directions: { type: Type.ARRAY, items: SPEC_SCHEMA } });
+
+/** The reply format of older versions */
+const jsonReplySchema = z.object({ files: z.array(z.object({ name: z.string(), content: z.string() })) });
+
+const textPart = (value: string): Part => ({ text: value });
 
 export interface StreamUpdate {
   /** The new text */
@@ -135,8 +140,8 @@ export class AiService {
 
   private cleanJson(text: string): string {
     // Aggressively find the JSON object braces
-    let start = text.indexOf('{');
-    let end = text.lastIndexOf('}');
+    const start = text.indexOf('{');
+    const end = text.lastIndexOf('}');
 
     if (start === -1 || end === -1) {
         // Fallback: try to remove markdown fencing if braces aren't clear
@@ -154,7 +159,7 @@ export class AiService {
   }
 
   /** Returns the JSON of a reply. Throws an AiError if there is none. */
-  private readJson(response: GenerateContentResponse): any {
+  private readJson(response: GenerateContentResponse): unknown {
     const candidate = response.candidates?.[0];
     const reason = String(candidate?.finishReason ?? '');
     if (response.promptFeedback?.blockReason || !candidate || BLOCKED_REASONS.includes(reason)) {
@@ -173,9 +178,7 @@ export class AiService {
   /** The files of a reply in the older JSON format. Empty if it is something else. */
   private readJsonFiles(text: string): FileAsset[] {
     try {
-      const data = JSON.parse(this.cleanJson(text));
-      const files: any[] = Array.isArray(data?.files) ? data.files : [];
-      if (!files.every(f => typeof f?.name === 'string' && typeof f.content === 'string')) return [];
+      const { files } = jsonReplySchema.parse(JSON.parse(this.cleanJson(text)));
       return files.map(f => ({ name: f.name, content: f.content, language: languageOf(f.name), isOpen: true, type: 'file' }));
     } catch {
       return [];
@@ -264,11 +267,10 @@ export class AiService {
     this.requireKey(apiKey);
 
     const { images, signal, done = [] } = request;
-    const contents: any = [
-        { text: done.length > 0 ? `${prompt}\n\n${continueDesignNote(fileContext(done))}` : prompt }
+    const contents = [
+        textPart(done.length > 0 ? `${prompt}\n\n${continueDesignNote(fileContext(done))}` : prompt),
+        ...(images ?? []).map(toInlineData)
     ];
-
-    images?.forEach(img => contents.push(toInlineData(img)));
 
     const files = await this.streamFiles(this.getClient(apiKey), {
         model: this.resolveModel(settings),
@@ -292,8 +294,7 @@ export class AiService {
   ): Promise<StyleSpec[]> {
     this.requireKey(apiKey);
 
-    const contents: any = [{ text: artDirectorPrompt(context) }];
-    images?.forEach(img => contents.push(toInlineData(img)));
+    const contents = [textPart(artDirectorPrompt(context)), ...(images ?? []).map(toInlineData)];
 
     const response = await this.getClient(apiKey).models.generateContent({
         model: this.resolveModel(settings),
@@ -412,7 +413,7 @@ export class AiService {
         }
     });
 
-    const data = this.readJson(response);
+    const data = this.readJson(response) as { versions?: unknown } | null;
     const result = z.array(z.object({ html: z.string().min(1), css: z.string() })).min(1)
         .safeParse(versions === 1 ? [data] : data?.versions);
     if (!result.success) throw new AiError('invalid');
@@ -434,11 +435,10 @@ export class AiService {
     const base = mergeFiles(currentFiles, done);
     const note = done.length > 0 ? `\n\n${continueEditNote(done.map(f => f.name))}` : '';
 
-    const contents: any = [
-        { text: `Current Code:\n${fileContext(base)}\n\nInstruction: ${instruction}${note}` }
+    const contents = [
+        textPart(`Current Code:\n${fileContext(base)}\n\nInstruction: ${instruction}${note}`),
+        ...(images ?? []).map(toInlineData)
     ];
-
-    images?.forEach(img => contents.push(toInlineData(img)));
 
     const files = await this.streamFiles(this.getClient(apiKey), {
         model: this.resolveModel(settings),

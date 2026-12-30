@@ -194,19 +194,6 @@ export function removeElement(files: FileAsset[], id: string): FileAsset[] {
     });
 }
 
-/**
- * Puts `html` in place of the element. It must have exactly one root element,
- * otherwise nothing changes.
- */
-export function replaceElement(files: FileAsset[], id: string, html: string): FileAsset[] {
-    return editElement(files, id, element => {
-        const root = parseRoot(element, html);
-        if (!root) return false;
-        element.replaceWith(root);
-        return true;
-    });
-}
-
 /** The single root element of `html`, read as content of the element's parent. */
 function parseRoot(element: Element, html: string): Element | null {
     const parent = element.parentElement;

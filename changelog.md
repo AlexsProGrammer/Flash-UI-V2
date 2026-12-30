@@ -3,12 +3,27 @@
 
 All notable changes to the FlashUI project will be documented in this file.
 
+## [0.0.19] - 2026-12-30
+### Fixed
+- **Rename** in the variant menu of the editor did nothing. It now shows a field for the name.
+
+### Added
+- `pnpm check` (type check, lint, unit tests and build) and `pnpm test:e2e` (browser tests with faked replies from Google, so no key is needed).
+- A GitHub Actions workflow that runs both on every pull request.
+- The text of the Apache License 2.0, which covers the parts taken from the original Flash UI.
+
+### Changed
+- TypeScript runs in strict mode, and ESLint checks the TypeScript and React Hooks rules.
+- The README describes the current app. The duplicate entries for 0.0.1 to 0.0.3 in this file are merged.
+
+### Removed
+- Unused code: the side drawer, the old icons, the styles of the original Flash UI, the OpenRouter and local providers, the framework option and `metadata.json` for AI Studio. Projects that still have these settings open and import as before.
+
 ## [0.0.18] - 2026-12-30
 ### Security
 - `GEMINI_API_KEY` is no longer copied into the JavaScript. The Vite server (`pnpm dev`, `pnpm preview`) or nginx (Docker) adds it to requests under `/api/gemini/`. A key entered in Settings still goes straight to Google.
 - The proxy accepts only `GET` and `POST` below `/v1beta/models` from the app itself. Other websites and generated previews are refused.
 - nginx sends the security headers with CSS and JavaScript files too.
-
 **If you shared an image or a build made with an earlier version and a key, create a new key and delete the old one.**
 
 ### Changed
@@ -248,30 +263,6 @@ All notable changes to the FlashUI project will be documented in this file.
 - Project tab renaming functionality with inline editing.
 - Truncated tab titles with tooltips for full names.
 - Pen icon on hover for easier renaming access.
-
-## [0.0.2] - 2026-02-28
-### Added
-- Centralized model configuration in `config/models.ts`.
-- Dynamic model selection dropdown in `InputDeck`.
-- `DEFAULT_MODEL` constant to ensure consistency across the app.
-
-### Changed
-- Replaced hardcoded "gemini-2.5-flash" strings with `DEFAULT_MODEL`.
-- Updated `store.ts` and `service.ts` to use the new configuration.
-
-## [0.0.1] - 2026-02-28
-### Added
-- Import project functionality in `InputDeck`.
-- "Download Code" button for individual variants.
-- `jszip` and `file-saver` dependencies.
-
-### Changed
-- Moved import functionality from Dashboard header to InputDeck.
-- Refactored `Dashboard.tsx` to remove unused import logic.
-
-## [0.0.3] - 2024-05-24
-
-### Added
 - **AI Service Layer**: Full integration with Google Gemini API for real code generation.
 - **Global Settings**: Modal to manage API Keys (Gemini, OpenRouter) and custom models.
 - **Variant Forking**: Ability to fork an existing design with specific modification instructions.
@@ -283,9 +274,11 @@ All notable changes to the FlashUI project will be documented in this file.
 - **Generation Logic**: Replaced mock timeout generation with real AI service calls.
 - **Dashboard Creation**: "Create New Design" now uses the AI service.
 
-## [0.0.2] - 2024-05-23
-
+## [0.0.2] - 2026-02-28
 ### Added
+- Centralized model configuration in `config/models.ts`.
+- Dynamic model selection dropdown in `InputDeck`.
+- `DEFAULT_MODEL` constant to ensure consistency across the app.
 - **Variant Families**: Editor sidebar now isolates variants per root design, preventing clutter.
 - **Advanced Configuration**: Per-style-card configuration modal in Input Deck.
 - **Color Picker**: Added brand color selection to project settings.
@@ -294,14 +287,18 @@ All notable changes to the FlashUI project will be documented in this file.
 - **Editor Actions**: Added "Create Full Page" and "Fork Variant" to context menus.
 
 ### Changed
+- Replaced hardcoded "gemini-2.5-flash" strings with `DEFAULT_MODEL`.
+- Updated `store.ts` and `service.ts` to use the new configuration.
 - **Dashboard Layout**: Switched from horizontal scroll to a responsive vertical grid.
 - **Desktop Preview**: Removed device chrome/padding for desktop mode to maximize screen real estate.
 - **Model Selector**: Moved to a more accessible location in the Input Deck.
 - **Card Visuals**: Removed white borders and improved preview scaling in Artifact Cards.
 
-## [0.0.1] - 2024-05-23
-
+## [0.0.1] - 2026-02-28
 ### Added
+- Import project functionality in `InputDeck`.
+- "Download Code" button for individual variants.
+- `jszip` and `file-saver` dependencies.
 - **Dashboard Separation**: Clear distinction between "New Project/Input" mode and "Project Overview/Grid" mode.
 - **Enhanced Settings**: Added rich configuration options for new projects (App Type, Framework, Theme).
 - **Style Stack Improvements**: Added "Randomize Style" button and expanded style options.
@@ -311,6 +308,8 @@ All notable changes to the FlashUI project will be documented in this file.
 - **Changelog**: Initialized changelog file.
 
 ### Changed
+- Moved import functionality from Dashboard header to InputDeck.
+- Refactored `Dashboard.tsx` to remove unused import logic.
 - **Navigation Flow**: Generating variants now correctly redirects to the Dashboard Grid view instead of staying on Input.
 - **Back Navigation**: "Back to Dashboard" from Editor now preserves the Grid view if variants exist.
 - **Data Model**: Updated `Project` and `Variant` types to support `GenerationSettings`.

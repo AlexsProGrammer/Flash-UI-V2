@@ -3,7 +3,6 @@
  * SPDX-License-Identifier: Apache-2.0
 */
 
-import React from 'react';
 import { BOLDNESS_LABELS } from '../../constants';
 import { Boldness } from '../../types';
 import { cn } from '../../utils';

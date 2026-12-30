@@ -6,7 +6,7 @@
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 import { produce } from 'immer';
-import { AppState, Project, Variant, GlobalSettings, ArtifactCardConfig, GenerationSettings, FileAsset, StyleSpec, StreamState, Draft, EditorMode, ElementRequest, Suggestions, SavedStyle, StyleChoice } from './types';
+import { AppState, Project, Variant, GlobalSettings, ArtifactCardConfig, GenerationSettings, FileAsset, StyleSpec, StreamState, Draft, EditorMode, ElementRequest, Suggestions, SavedStyle } from './types';
 import { generateId } from './utils';
 import { languageOf } from './lib/ai/fileStream';
 import { AI_MODELS, DEFAULT_MODEL, migrateModels } from './config/models';
@@ -103,7 +103,7 @@ interface ProjectStore extends AppState {
 
 // Settings Actions
     updateSettings: (updates: Partial<GlobalSettings>) => void;
-    setApiKey: (provider: 'gemini' | 'openrouter', key: string) => void;
+    setApiKey: (key: string) => void;
     /** Once the server has said whether it has a key */
     refreshGeminiKey: () => void;
     updateModels: (models: Record<string, string>) => void;
@@ -157,10 +157,8 @@ function loadModels(): Record<string, string> {
 }
 
 const INITIAL_SETTINGS: GlobalSettings = {
-    defaultProvider: 'gemini',
     apiKeys: {
-        gemini: getGeminiApiKey(),
-        openrouter: localStorage.getItem('flashui_openrouter_key') || ''
+        gemini: getGeminiApiKey()
     },
     theme: 'dark',
     models: loadModels()
@@ -307,11 +305,7 @@ export const useProjectStore = create<ProjectStore>()(persist((set, get) => ({
     setActiveProject: (id) => {
         set(produce((state: AppState) => {
             state.activeProjectId = id;
-            if (id && Object.keys(state.projects[id].variants).length > 0) {
-                state.viewMode = 'dashboard';
-            } else {
-                state.viewMode = 'dashboard';
-            }
+            state.viewMode = 'dashboard';
         }));
     },
 
@@ -660,13 +654,10 @@ export const useProjectStore = create<ProjectStore>()(persist((set, get) => ({
         }));
     },
 
-    setApiKey: (provider, key) => {
+    setApiKey: (key) => {
         // Persist first, so the UI reads the new source when it re-renders
-        if (provider === 'gemini') storeGeminiKey(key);
-        if (provider === 'openrouter') localStorage.setItem('flashui_openrouter_key', key);
-        set(produce((state: AppState) => {
-            state.settings.apiKeys[provider] = provider === 'gemini' ? getGeminiApiKey() : key;
-        }));
+        storeGeminiKey(key);
+        get().refreshGeminiKey();
     },
 
     refreshGeminiKey: () => {

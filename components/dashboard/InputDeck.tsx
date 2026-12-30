@@ -7,7 +7,7 @@ import React, { useRef, useEffect, useState } from 'react';
 import { useProjectStore } from '../../store';
 import { useShallow } from 'zustand/react/shallow';
 import { 
-    Sparkles, Settings2, Trash2, Plus, Zap, Cpu, Dices, ChevronDown, LayoutTemplate, Palette, X, Edit2, Upload
+    Sparkles, Settings2, Trash2, Plus, Dices, ChevronDown, LayoutTemplate, Palette, X, Edit2, Upload
 } from 'lucide-react';
 import { cn } from '../../utils';
 import { showSuccess, showError } from '../../utils/toastNotifications';

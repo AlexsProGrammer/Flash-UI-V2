@@ -72,7 +72,6 @@ function hasDarkStyle(files: FileAsset[]): boolean {
 export const PreviewStage = () => {
     const project = useProjectStore(s => s.activeProjectId ? s.projects[s.activeProjectId] : null);
     const [device, setDevice] = useState<DeviceMode>('desktop');
-    const [rotated, setRotated] = useState(false);
     const [darkMode, setDarkMode] = useState(false);
     const [scriptError, setScriptError] = useState<string | null>(null);
     const [isFullScreen, setIsFullScreen] = useState(false);
@@ -134,9 +133,10 @@ export const PreviewStage = () => {
     );
 
     const previous = variant && !isGenerating ? previousStep(variant) : undefined;
+    const previousFiles = previous?.files;
     const compareDoc = useMemo(
-        () => comparing && previous ? buildPreview(previous.files, { dark }) : '',
-        [comparing, previous?.id, dark]
+        () => comparing && previousFiles ? buildPreview(previousFiles, { dark }) : '',
+        [comparing, previousFiles, dark]
     );
 
     // A style slider is shown on the loaded page, before it is written to the files
@@ -199,8 +199,8 @@ export const PreviewStage = () => {
     });
 
     const getDimensions = () => {
-        if (device === 'mobile') return rotated ? { w: 720, h: 375 } : { w: 375, h: 720 };
-        if (device === 'tablet') return rotated ? { w: 1024, h: 768 } : { w: 768, h: 1024 };
+        if (device === 'mobile') return { w: 375, h: 720 };
+        if (device === 'tablet') return { w: 768, h: 1024 };
         return { w: '100%', h: '100%' };
     };
 
@@ -239,7 +239,7 @@ export const PreviewStage = () => {
         calculateScale(); // Initial cal
 
         return () => observer.disconnect();
-    }, [device, rotated, dims, isDesktop]);
+    }, [dims, isDesktop]);
 
     const dragBar = (e: React.PointerEvent<HTMLDivElement>) => {
         if (!isDraggingRef.current) return;

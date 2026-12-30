@@ -21,27 +21,32 @@ Flash UI V2 is an AI-powered UI generation tool that transforms text prompts int
 
 This project is an enhanced evolution of the original **Flash UI** by **[@ammaar](https://x.com/ammaar)** from **[Google AI Studio](https://ai.studio)**.
 
-### Key Features
+### Features
 
-- **Multi-Variant Generation** — Generate 3-5 design variants simultaneously, each with a distinct creative direction
-- **50+ Style Metaphors** — Rich physical/material metaphor styles like "Grainy Risograph Layering", "Molten Chrome Reflection", "Bioluminescent Deep Ocean", and more
-- **Style Library** — Save the look of any design, apply or mix styles, and adjust colours, spacing and type with sliders
-- **Sandboxed Previews** — Generated pages run isolated from the app and cannot read your API key
-- **Live Code Editor** — Built-in Monaco editor for real-time HTML/CSS/JS editing
-- **AI-Powered Modifications** — Iterate on designs with natural language instructions
-- **Click to Edit** — Select an element in the preview and change its text and styles, or ask the AI to change only that part
-- **Visual Annotations** — Draw on the preview or add notes, and the AI is told which elements you marked
-- **Project Management** — Multiple projects with tabbed navigation
-- **Automatic Saving** — Projects are stored in your browser, and deleting can be undone
-- **Version History** — Undo/redo, restore any earlier step and compare with the previous version
-- **Split View** — Code and preview side by side
-- **Export Options** — Download as ZIP, export project as JSON, or copy code
-- **Image References** — Upload screenshots to guide generation
-- **Full Build Mode** — Expand designs into production-ready, responsive pages
+**Designs**
+- One design per style card, 1 to 5 per project, plus more from the dashboard at any time
+- An art director step plans all designs together, so they differ in layout, type and colour
+- **Safe**, **Bold** or **Wild** ambition, theme, up to 4 brand colours and up to 5 reference images
+- Code is shown while it is written. Failed requests say why and can be retried, continued or cancelled
+- Forks, **Radical Variation**, **More Like This** and **Full Build**
 
-### Design Philosophy
+**Editor**
+- Click an element to change its text and styles, or ask the AI to change only that part
+- Draw on the preview or add notes, and the AI is told which elements you marked
+- Monaco code editor, split view and preview at desktop, tablet and phone width
+- Undo, redo, a history of every step and comparison with the previous version
+- Sliders for hue, contrast, density, corner radius and type size, without AI
 
-Flash UI V2 uses a **metaphor-driven design system** inspired by the original Flash UI. Instead of generic style labels, each variant is guided by physical/material metaphors (e.g. "Spectral Prismatic Diffusion", "Eroded Concrete Brutalism") that push the AI to commit fully to a distinct aesthetic — producing designs with intentional typography, textures, animations, and compositions rather than generic Bootstrap-style layouts.
+**Styles and projects**
+- Style library: save, apply and mix styles, read one from an image, import and export
+- Projects are saved in your browser, and deleting can be undone
+- Download designs as ZIP, export and import projects as JSON, or copy code
+- Generated pages run in a sandbox and cannot read your API key
+- Works on phones and with the keyboard
+
+### Models
+
+**Gemini 3.8 Flash** (default) and **Gemini 3.5 Flash-Lite** (fast). Settings can load other models that your key may use.
 
 ---
 
@@ -49,7 +54,7 @@ Flash UI V2 uses a **metaphor-driven design system** inspired by the original Fl
 
 ### Prerequisites
 
-- [Node.js](https://nodejs.org/) (v22+)
+- [Node.js](https://nodejs.org/) (22.12+)
 - [pnpm](https://pnpm.io/)
 - A [Gemini API Key](https://aistudio.google.com/apikey)
 
@@ -74,6 +79,18 @@ pnpm dev
 ```
 
 The app will be available at `http://localhost:3000`.
+
+### Checks and Tests
+
+```bash
+# Once: the browser that the tests run in
+pnpm exec playwright install chromium
+
+pnpm check      # type check, lint, unit tests and build
+pnpm test:e2e   # browser tests
+```
+
+No API key is needed. The tests answer all requests to Google themselves. `docs/test-prompts.md` has fixed prompts for comparing prompt changes by hand.
 
 ### Building for Production
 
@@ -128,10 +145,10 @@ If you ever shared an image or a build made with version 0.0.17 or older and a k
 | [Zustand](https://zustand-demo.pmnd.rs/) + [Immer](https://immerjs.github.io/immer/) | State Management |
 | [Monaco Editor](https://microsoft.github.io/monaco-editor/) | Code Editor |
 | [Google Gemini API](https://ai.google.dev) | AI Generation |
-| [Tailwind Merge](https://github.com/dcastil/tailwind-merge) | Styling Utilities |
 | [Lucide React](https://lucide.dev) | Icons |
 | [Sonner](https://sonner.emilkowal.dev) | Toast Notifications |
 | [JSZip](https://stuk.github.io/jszip/) | ZIP Export |
+| [Vitest](https://vitest.dev) + [Playwright](https://playwright.dev) | Tests |
 
 ---
 
@@ -142,10 +159,12 @@ This project is built on top of the original **Flash UI** created by **[@ammaar]
 - **Original Flash UI** — [View on AI Studio](https://ai.studio/apps/d2b4dbb1-c478-431a-914a-d4930b88c571)
 - **Original Author** — [@ammaar](https://x.com/ammaar)
 
-V2 extends the original with project management, a full code editor, version history, enhanced AI prompts with metaphor-driven design, and an expanded creative style system.
+V2 extends the original with project management, a full editor, version history, a style library and an expanded creative style system.
 
 ---
 
 ## License
 
 This project is licensed under the [GNU General Public License v3.0](LICENSE).
+
+Parts of it come from the original Flash UI, which is licensed under the [Apache License 2.0](LICENSE-APACHE-2.0): `index.tsx`, `index.css`, `types.ts`, `utils.ts`, `constants.ts`, `vite.config.ts`, `components/ArtifactCard.tsx` and `components/DottedGlowBackground.tsx` began there and have been changed since. The `SPDX-License-Identifier: Apache-2.0` line at the top of source files marks them as available under Apache 2.0.

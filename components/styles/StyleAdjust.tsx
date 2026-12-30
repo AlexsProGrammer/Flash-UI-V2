@@ -5,7 +5,7 @@
  * Changes a design's look through its CSS variables, without the AI.
 */
 
-import React, { useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import { AlertTriangle } from 'lucide-react';
 import { MAKE_ADJUSTABLE_INSTRUCTION } from '../../lib/ai/prompts';
 import { startRevision } from '../../lib/ai/jobs';

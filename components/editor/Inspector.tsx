@@ -363,9 +363,10 @@ function VersionPicker({ projectId, variantId }: { projectId: string; variantId:
 
 export const Inspector = (props: InspectorProps) => {
     const { projectId, variant, selected, onSelect } = props;
+    const selectedId = selected?.id;
     const element = useMemo(
-        () => selected && readElement(variant.currentFiles, selected.id),
-        [variant.currentFiles, selected?.id]
+        () => selectedId === undefined ? null : readElement(variant.currentFiles, selectedId),
+        [variant.currentFiles, selectedId]
     );
     const suggestions = useProjectStore(state => state.suggestions[variant.id]);
 

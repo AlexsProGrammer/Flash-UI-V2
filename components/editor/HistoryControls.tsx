@@ -3,7 +3,6 @@
  * SPDX-License-Identifier: Apache-2.0
 */
 
-import React from 'react';
 import { Redo2, Undo2 } from 'lucide-react';
 import { useProjectStore } from '../../store';
 import { useShallow } from 'zustand/react/shallow';

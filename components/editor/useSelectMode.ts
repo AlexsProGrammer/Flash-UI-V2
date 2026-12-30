@@ -42,7 +42,7 @@ export function useSelectMode(
     useEffect(() => {
         sendToPreview(iframeRef.current, { type: 'selectMode', on });
         if (!on) clear();
-    }, [on]);
+    }, [on, iframeRef]);
 
     const select = (id: string | null) => sendToPreview(iframeRef.current, { type: 'select', id });
 

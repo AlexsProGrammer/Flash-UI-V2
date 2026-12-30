@@ -76,16 +76,3 @@ export const showWarning = (message: string, description?: string) => {
         icon: '⚠',
     });
 };
-
-/**
- * Show loading notification (no auto-dismiss)
- */
-export const showLoading = (message: string) => {
-    return toast.loading(message, {
-        style: {
-            background: '#4338ca',
-            borderColor: '#3730a3',
-            color: '#ffffff',
-        },
-    });
-};

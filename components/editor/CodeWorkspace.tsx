@@ -3,13 +3,13 @@
  * SPDX-License-Identifier: Apache-2.0
 */
 
-import React, { useState, useEffect } from 'react';
+import { useEffect } from 'react';
 import Editor from "@monaco-editor/react";
 import '../../lib/monaco';
 import { useProjectStore } from '../../store';
 import { useShallow } from 'zustand/react/shallow';
 import { 
-    FileCode, FileType, Play, Check, Copy, X, FolderOpen, Save, Loader2, AlertTriangle
+    FileCode, FileType, Check, Copy, X, FolderOpen, Save, Loader2, AlertTriangle
 } from 'lucide-react';
 import { cn } from '../../utils';
 import { useStorageStatus } from '../../lib/storage';
@@ -41,11 +41,12 @@ export const CodeWorkspace = () => {
     const currentFile = variant?.currentFiles.find(f => f.name === activeFileName);
 
     // If active file is closed or deleted, try to pick another open one
+    const fallback = currentFile ? undefined : openFiles[0]?.name;
+    const projectId = project?.id;
+    const variantId = variant?.id;
     useEffect(() => {
-        if (!currentFile && openFiles.length > 0) {
-            setActiveFile(project!.id, variant!.id, openFiles[0].name);
-        }
-    }, [currentFile, openFiles, project, variant, setActiveFile]);
+        if (fallback && projectId && variantId) setActiveFile(projectId, variantId, fallback);
+    }, [fallback, projectId, variantId, setActiveFile]);
     
     const handleEditorChange = (value: string | undefined) => {
         if (value !== undefined && project && variant && currentFile) {
