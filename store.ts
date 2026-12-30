@@ -6,7 +6,7 @@
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 import { produce } from 'immer';
-import { AppState, Project, Variant, GlobalSettings, ArtifactCardConfig, GenerationSettings, FileAsset, StyleSpec, StreamState, Draft, EditorMode, ElementRequest, Suggestions } from './types';
+import { AppState, Project, Variant, GlobalSettings, ArtifactCardConfig, GenerationSettings, FileAsset, StyleSpec, StreamState, Draft, EditorMode, ElementRequest, Suggestions, SavedStyle, StyleChoice } from './types';
 import { generateId } from './utils';
 import { languageOf } from './lib/ai/fileStream';
 import { AI_MODELS, DEFAULT_MODEL, migrateModels } from './config/models';
@@ -31,6 +31,17 @@ function insertInOrder(variants: Record<string, Variant>, order: string[], varia
 }
 
 interface ProjectStore extends AppState {
+    /** The style library, by style ID. Saved with the projects. */
+    styles: Record<string, SavedStyle>;
+    addStyles: (styles: SavedStyle[]) => void;
+    renameStyle: (id: string, name: string) => void;
+    duplicateStyle: (id: string) => void;
+    deleteStyle: (id: string) => Restore | undefined;
+
+    /** CSS variables that a slider shows before they are written, by variant ID. Never saved. */
+    variablePreviews: Record<string, Record<string, string>>;
+    setVariablePreview: (variantId: string, values: Record<string, string> | undefined) => void;
+
     /** Running requests by variant ID. Kept apart from the projects, which are saved. */
     streams: Record<string, StreamState>;
     setStream: (variantId: string, stream: StreamState | undefined) => void;
@@ -164,6 +175,41 @@ export const useProjectStore = create<ProjectStore>()(persist((set, get) => ({
     drafts: {},
     elementRequests: {},
     suggestions: {},
+    styles: {},
+    variablePreviews: {},
+
+    addStyles: (styles) => {
+        set({ styles: { ...get().styles, ...Object.fromEntries(styles.map(style => [style.id, style])) } });
+    },
+
+    renameStyle: (id, name) => {
+        const style = get().styles[id];
+        if (style) set({ styles: { ...get().styles, [id]: { ...style, spec: { ...style.spec, name } } } });
+    },
+
+    duplicateStyle: (id) => {
+        const style = get().styles[id];
+        if (!style) return;
+        const copy = { ...structuredClone(style), id: generateId(), createdAt: Date.now() };
+        copy.spec.name = `${style.spec.name} copy`;
+        get().addStyles([copy]);
+    },
+
+    deleteStyle: (id) => {
+        const deleted = get().styles[id];
+        if (!deleted) return undefined;
+        const styles = { ...get().styles };
+        delete styles[id];
+        set({ styles });
+        return () => get().addStyles([deleted]);
+    },
+
+    setVariablePreview: (variantId, values) => {
+        const variablePreviews = { ...get().variablePreviews };
+        if (values) variablePreviews[variantId] = values;
+        else delete variablePreviews[variantId];
+        set({ variablePreviews });
+    },
 
     setElementRequest: (variantId, request) => {
         const elementRequests = { ...get().elementRequests };
@@ -661,12 +707,12 @@ export const useProjectStore = create<ProjectStore>()(persist((set, get) => ({
     version: 1,
     storage: projectStorage,
     // Settings hold the API key and are never part of the saved data
-    partialize: ({ projects, activeProjectId }): SavedState => ({ projects, activeProjectId }),
+    partialize: ({ projects, activeProjectId, styles }): SavedState => ({ projects, activeProjectId, styles }),
     // Version 1 is the first one saved. Later changes to the shape are converted here.
     migrate: saved => saved as SavedState,
     merge: (saved, current) => {
         if (!saved) return current;
-        const { projects, activeProjectId } = saved as SavedState;
+        const { projects, activeProjectId, styles = {} } = saved as SavedState;
         Object.values(projects).forEach(project => Object.values(project.variants).forEach(variant => {
             settleVariant(variant, 'interrupted');
             capHistory(variant);
@@ -674,6 +720,7 @@ export const useProjectStore = create<ProjectStore>()(persist((set, get) => ({
         return {
             ...current,
             projects,
+            styles,
             activeProjectId: activeProjectId && projects[activeProjectId]
                 ? activeProjectId
                 : Object.keys(projects).pop() ?? null

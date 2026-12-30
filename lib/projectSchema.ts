@@ -9,7 +9,7 @@
 import { z } from 'zod';
 import { RANDOM_STYLES } from '../data/styles';
 import { DEFAULT_MODEL, migrateModelId } from '../config/models';
-import { ArtifactCardConfig, GenerationSettings, Project, Variant } from '../types';
+import { ArtifactCardConfig, GenerationSettings, Project, SavedStyle, Variant } from '../types';
 import { generateId } from '../utils';
 import { AiError } from './ai/errors';
 
@@ -178,6 +178,7 @@ const variant = z.object({
     name: z.string().default(''),
     styleDirective: z.string().optional(),
     styleSpec: styleSpecSchema.optional(),
+    styleSource: z.string().optional(),
     prompt: z.string().optional(),
     thumbnail: z.string().optional(),
     currentFiles: z.array(file).default([]),
@@ -195,6 +196,8 @@ const card = z.object({
     id: z.string().default(generateId),
     name: z.string().optional(),
     styleDirective: z.string(),
+    styleSpec: styleSpecSchema.optional(),
+    styleSource: z.string().optional(),
     isGenerated: z.boolean().default(false),
     settings: z.object(settingsShape).partial().optional()
 });
@@ -212,6 +215,14 @@ const project = z.object({
 
 /** A file holding several projects, written by "Export my projects". */
 const backup = z.object({ projects: z.array(project) });
+
+const savedStyle = z.object({
+    spec: styleSpecSchema,
+    createdAt: z.number().default(() => Date.now()),
+    origin: z.object({ projectId: z.string(), variantId: z.string() }).optional()
+});
+
+const styleFile = z.object({ styles: z.array(savedStyle) });
 
 function describe(error: z.ZodError): string {
     const issue = error.issues[0];
@@ -269,14 +280,24 @@ export function capHistory(variant: Variant) {
     variant.historyIndex = Math.max(variant.historyIndex - excess, 0);
 }
 
-/** Reads an exported project or backup. Throws an error that says what is wrong. */
-export function parseImport(json: string): Project[] {
-    let data: unknown;
+function readJson(json: string): unknown {
     try {
-        data = JSON.parse(json);
+        return JSON.parse(json);
     } catch {
         throw new Error('The file is not valid JSON.');
     }
+}
+
+/** Reads an exported style file. The styles get IDs of their own, so none is replaced. */
+export function parseStyles(json: string): SavedStyle[] {
+    const result = styleFile.safeParse(readJson(json));
+    if (!result.success) throw new Error(describe(result.error));
+    return result.data.styles.map(style => ({ ...(style as Omit<SavedStyle, 'id'>), id: generateId() }));
+}
+
+/** Reads an exported project or backup. Throws an error that says what is wrong. */
+export function parseImport(json: string): Project[] {
+    const data = readJson(json);
 
     const isBackup = typeof data === 'object' && data !== null && 'projects' in data;
     const result = (isBackup ? backup : project).safeParse(data);

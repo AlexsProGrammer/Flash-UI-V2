@@ -1,7 +1,7 @@
 import JSZip from 'jszip';
 import { saveAs } from 'file-saver';
-import { Project, Variant } from '../types';
-import { parseImport } from './projectSchema';
+import { Project, SavedStyle, Variant } from '../types';
+import { parseImport, parseStyles } from './projectSchema';
 
 const MAX_IMPORT_MB = 50;
 const MAX_IMPORT_BYTES = MAX_IMPORT_MB * 1024 * 1024;
@@ -73,4 +73,14 @@ export const exportAllProjects = (projects: Project[]) => {
 export const importProjectsFromJson = async (file: File): Promise<Project[]> => {
     if (file.size > MAX_IMPORT_BYTES) throw new Error(`The file is larger than ${MAX_IMPORT_MB} MB.`);
     return parseImport(await file.text());
+};
+
+export const exportStyles = (styles: SavedStyle[]) => {
+    const name = styles.length === 1 ? slug(styles[0].spec.name) || 'style' : 'flash-ui-styles';
+    saveAs(toJsonBlob({ styles }), `${name}.json`);
+};
+
+export const importStylesFromJson = async (file: File): Promise<SavedStyle[]> => {
+    if (file.size > MAX_IMPORT_BYTES) throw new Error(`The file is larger than ${MAX_IMPORT_MB} MB.`);
+    return parseStyles(await file.text());
 };

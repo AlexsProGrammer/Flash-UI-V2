@@ -8,9 +8,12 @@ import { useProjectStore } from '../../store';
 import { ProjectTabs } from './ProjectTabs';
 import { InputDeck } from './InputDeck';
 import DottedGlowBackground from '../DottedGlowBackground';
-import { PlusIcon, Grid, Plus, Edit2, X, Dices, Download, Upload, FileJson } from 'lucide-react';
+import { PlusIcon, Grid, Plus, Edit2, X, Dices, Download, Upload, FileJson, Palette } from 'lucide-react';
 import ArtifactCard from '../ArtifactCard';
-import { Variant } from '../../types';
+import { StyleChoice, Variant } from '../../types';
+import { originLabel, variantName } from '../../lib/ai/styles';
+import { Modal } from '../styles/Modal';
+import { StylePicker, choiceLabel } from '../styles/StylePicker';
 import { showSuccess } from '../../utils/toastNotifications';
 import { requireApiKey, startNewVariant } from '../../lib/ai/jobs';
 import { useAttachedImages } from '../useAttachedImages';
@@ -27,7 +30,10 @@ export const Dashboard = () => {
     const [showNewDesignModal, setShowNewDesignModal] = useState(false);
     
     // New Design Modal State
-    const [newDesignTitle, setNewDesignTitle] = useState("");
+    const [newDesignStyle, setNewDesignStyle] = useState<StyleChoice>({ styleDirective: '' });
+    // Which style dialog is open: the choice for the new design, or the library
+    const [styleDialog, setStyleDialog] = useState<'pick' | 'library' | null>(null);
+    const [familyId, setFamilyId] = useState<string | null>(null);
     // Null while the project prompt is used unchanged
     const [newDesignPrompt, setNewDesignPrompt] = useState<string | null>(null);
     const [newDesignName, setNewDesignName] = useState("");
@@ -42,13 +48,16 @@ export const Dashboard = () => {
     const hasVariants = activeProject && Object.keys(activeProject.variants).length > 0;
 
     // A changed prompt belongs to the project it was typed for
-    useEffect(() => setNewDesignPrompt(null), [activeProjectId]);
+    useEffect(() => {
+        setNewDesignPrompt(null);
+        setFamilyId(null);
+    }, [activeProjectId]);
 
     const usedStyles = () => Object.values(activeProject?.variants ?? {}).map(v => (v as Variant).styleDirective);
 
     const openNewDesignModal = () => {
         // Empty leaves the style to the AI
-        setNewDesignTitle("");
+        setNewDesignStyle({ styleDirective: '' });
         setShowNewDesignModal(true);
     };
 
@@ -92,7 +101,7 @@ export const Dashboard = () => {
         setShowNewDesignModal(false);
 
         const succeeded = await startNewVariant(activeProject.id, {
-            styleDirective: newDesignTitle,
+            ...newDesignStyle,
             name: newDesignName,
             instructions: newDesignInstructions,
             prompt: newDesignPrompt ?? undefined,
@@ -108,8 +117,12 @@ export const Dashboard = () => {
     };
 
     const randomizeNewDesignTitle = () => {
-        setNewDesignTitle(pickRandomStyles(1, [...usedStyles(), newDesignTitle])[0]);
+        setNewDesignStyle({ styleDirective: pickRandomStyles(1, [...usedStyles(), newDesignStyle.styleDirective])[0] });
     };
+
+    const variants = Object.values(activeProject?.variants ?? {}) as Variant[];
+    const familyOf = (rootId: string) => variants.filter(v => v.id === rootId || v.rootId === rootId);
+    const family = familyId ? familyOf(familyId) : [];
 
     return (
         <div className="relative w-full h-full flex flex-col bg-[#09090b] text-white overflow-hidden">
@@ -164,6 +177,12 @@ export const Dashboard = () => {
                                     >
                                         <Download size={14} />
                                     </button>
+                                    <button
+                                        onClick={() => setStyleDialog('library')}
+                                        className="text-xs bg-white/5 hover:bg-white/10 px-3 py-1.5 rounded transition-colors flex items-center gap-2 text-white/70"
+                                    >
+                                        <Palette size={14} /> Styles
+                                    </button>
                                     <div className="w-px h-4 bg-white/10 mx-1"></div>
                                     <button 
                                         onClick={() => createProject()} 
@@ -175,13 +194,16 @@ export const Dashboard = () => {
                             </div>
                             
                             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-6">
-                                {(Object.values(activeProject.variants) as Variant[])
+                                {variants
                                     .filter(v => v.isMain)
                                     .map(variant => (
                                     <ArtifactCard 
                                         key={variant.id}
                                         projectId={activeProject.id}
                                         variant={variant}
+                                        origin={originLabel(variant, activeProject.variants)}
+                                        forkCount={familyOf(variant.id).length - 1}
+                                        onShowFamily={() => setFamilyId(variant.id)}
                                         onClick={() => handleCardClick(variant.id)}
                                     />
                                 ))}
@@ -219,6 +241,22 @@ export const Dashboard = () => {
                 )}
             </div>
 
+            {family.length > 0 && activeProject && (
+                <Modal title={`${variantName(family.find(v => v.id === familyId) ?? family[0])} and its forks`} onClose={() => setFamilyId(null)} wide>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+                        {family.map(variant => (
+                            <ArtifactCard
+                                key={variant.id}
+                                projectId={activeProject.id}
+                                variant={variant}
+                                origin={originLabel(variant, activeProject.variants)}
+                                onClick={() => handleCardClick(variant.id)}
+                            />
+                        ))}
+                    </div>
+                </Modal>
+            )}
+
             {/* Create Design Modal */}
             {showNewDesignModal && (
                 <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-sm p-4 animate-in fade-in duration-200">
@@ -241,15 +279,15 @@ export const Dashboard = () => {
                                 ></textarea>
                             </div>
                             <div>
-                                <label className="text-[10px] uppercase text-white/40 font-bold tracking-wider mb-2 block">Style Directive</label>
+                                <label className="text-[10px] uppercase text-white/40 font-bold tracking-wider mb-2 block">Style</label>
                                 <div className="flex gap-2">
-                                    <input 
-                                        type="text" 
-                                        value={newDesignTitle}
-                                        onChange={(e) => setNewDesignTitle(e.target.value)}
-                                        className="flex-1 bg-black/20 border border-white/10 rounded px-3 py-2 text-sm text-white outline-none focus:border-indigo-500/50"
-                                        placeholder="Let the AI decide"
-                                    />
+                                    <button
+                                        onClick={() => setStyleDialog('pick')}
+                                        className="flex-1 min-w-0 flex items-center gap-2 bg-black/20 border border-white/10 rounded px-3 py-2 text-sm text-left hover:border-white/30"
+                                    >
+                                        <Palette size={14} className="text-white/30 shrink-0" />
+                                        <span className="truncate">{choiceLabel(newDesignStyle) || 'Let the AI decide'}</span>
+                                    </button>
                                     <button 
                                         onClick={randomizeNewDesignTitle}
                                         className="p-2 bg-white/5 border border-white/10 rounded hover:bg-white/10 hover:text-indigo-400 transition-colors"
@@ -329,6 +367,17 @@ export const Dashboard = () => {
                     </div>
                 </div>
             )}
+
+            {styleDialog === 'pick' && (
+                <StylePicker
+                    title="Choose a style"
+                    projectId={activeProject?.id}
+                    value={newDesignStyle}
+                    onPick={setNewDesignStyle}
+                    onClose={() => setStyleDialog(null)}
+                />
+            )}
+            {styleDialog === 'library' && <StylePicker title="My styles" tabs={['mine']} onClose={() => setStyleDialog(null)} />}
         </div>
     );
 };

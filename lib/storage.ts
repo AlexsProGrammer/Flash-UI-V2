@@ -9,7 +9,7 @@ import { del, get, set } from 'idb-keyval';
 import { toast } from 'sonner';
 import { create } from 'zustand';
 import type { PersistStorage, StorageValue } from 'zustand/middleware';
-import type { Project } from '../types';
+import type { Project, SavedStyle } from '../types';
 import { showError } from '../utils/toastNotifications';
 
 export const STORAGE_NAME = 'flashui_projects';
@@ -19,6 +19,8 @@ const TOAST_ID = 'save-failed';
 export interface SavedState {
     projects: Record<string, Project>;
     activeProjectId: string | null;
+    /** The style library. Missing in data saved before 0.0.15. */
+    styles?: Record<string, SavedStyle>;
 }
 
 export const useStorageStatus = create<{
@@ -70,8 +72,8 @@ export const projectStorage: PersistStorage<SavedState> = {
     setItem: (name, value) => {
         if (!writable) return;
         // Most store changes, like opening a dialog, don't touch the saved data
-        const { projects, activeProjectId } = value.state;
-        if (latest?.projects === projects && latest.activeProjectId === activeProjectId) return;
+        const { projects, activeProjectId, styles } = value.state;
+        if (latest?.projects === projects && latest.activeProjectId === activeProjectId && latest.styles === styles) return;
         latest = value.state;
 
         pending = { name, value };

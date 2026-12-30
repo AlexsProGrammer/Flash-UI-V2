@@ -121,6 +121,19 @@ export const PreviewStage = () => {
         [comparing, previous?.id, dark]
     );
 
+    // A style slider is shown on the loaded page, before it is written to the files
+    const variablePreview = useProjectStore(state => variant ? state.variablePreviews[variant.id] : undefined);
+    const previewed = useRef<{ names: string[]; srcDoc: string }>({ names: [], srcDoc: '' });
+    useEffect(() => {
+        const before = previewed.current;
+        previewed.current = { names: Object.keys(variablePreview ?? {}), srcDoc };
+        if (variablePreview) sendToPreview(iframeRef.current, { type: 'variables', values: variablePreview });
+        // A new document has the written values, and taking back would flash the old ones
+        else if (before.srcDoc === srcDoc && before.names.length > 0) {
+            sendToPreview(iframeRef.current, { type: 'variables', values: Object.fromEntries(before.names.map(n => [n, ''])) });
+        }
+    }, [variablePreview, srcDoc]);
+
     // A cut-off reply can leave files but no page
     const hasPage = !!variant?.currentFiles.some(f => f.name === 'index.html');
 

@@ -6,7 +6,7 @@
 */
 
 import { useProjectStore } from '../../store';
-import { FileAsset, GenerationSettings, PendingRequest, Project, StreamState, StyleSpec, Variant } from '../../types';
+import { FileAsset, GenerationSettings, PendingRequest, Project, StreamState, StyleChoice, StyleSpec, Variant } from '../../types';
 import { generateId } from '../../utils';
 import { applyElementChange, elementContext } from '../editor/sourceEdits';
 import { showError, showInfo, showSuccess } from '../../utils/toastNotifications';
@@ -15,6 +15,8 @@ import { AiError, toAiError } from './errors';
 import { mergeFiles } from './fileStream';
 import { FULL_BUILD_INSTRUCTION, SIMPLER_NOTE, buildBrief, elementPrompt, generatePrompt } from './prompts';
 import { aiService, KeyTestResult, StreamUpdate } from './service';
+import { MixChoice, mergeSpecs, specFits, variantName, variationsOf } from './styles';
+import { DEFAULT_GEN_SETTINGS } from '../projectSchema';
 
 export type { AvailableModel, KeyTestResult } from './service';
 
@@ -49,16 +51,43 @@ function existingSpecs(projectId: string, except: string[]): StyleSpec[] {
 }
 
 /**
- * One art director call for all variants of the request. It is only cancelled
- * once every variant that waits for it has been cancelled.
+ * One request that several variants wait for. It is only cancelled once every one
+ * of them has been cancelled. After a failure, the next caller asks again.
  */
-function sharedPlan({ projectId, variantIds, images, otherLooks = [] }: PlanRequest) {
+function shared<T>(request: (signal: AbortSignal) => Promise<T>): (signal: AbortSignal) => Promise<T> {
     let controller = new AbortController();
     let waiting = 0;
-    let result: Promise<StyleSpec[]> | undefined;
+    let result: Promise<T> | undefined;
     let settled = false;
 
-    const plan = async () => {
+    return async signal => {
+        waiting++;
+        try {
+            if (!result) {
+                const { signal: ownSignal } = controller;
+                const current = request(ownSignal);
+                result = current;
+                current.then(
+                    () => { if (!ownSignal.aborted) settled = true; },
+                    () => { if (result === current) result = undefined; }
+                );
+            }
+            return await untilAborted(result, signal);
+        } finally {
+            waiting--;
+            // Nobody is left to use the answer. A queued variant starts a new call.
+            if (signal.aborted && waiting === 0 && !settled) {
+                controller.abort();
+                controller = new AbortController();
+                result = undefined;
+            }
+        }
+    };
+}
+
+/** One art director call for all variants of the request. */
+function sharedPlan({ projectId, variantIds, images, otherLooks = [] }: PlanRequest) {
+    const plan = async (planSignal: AbortSignal) => {
         const project = store().projects[projectId];
         const variants = variantIds.flatMap(id => findVariant(projectId, id) ?? []);
         const [first] = variants;
@@ -79,34 +108,20 @@ function sharedPlan({ projectId, variantIds, images, otherLooks = [] }: PlanRequ
             specs,
             settings,
             store().settings.apiKeys.gemini?.trim() ?? '',
-            { images, signal: controller.signal }
+            { images, signal: planSignal }
         );
     };
 
+    const specs = shared(signal => withRetry(() => plan(signal), signal, () => {}));
+
     return (variantId: string): Planner => async signal => {
-        waiting++;
         try {
-            if (!result) {
-                const { signal: planSignal } = controller;
-                result = withRetry(plan, planSignal, () => {}).finally(() => {
-                    if (!planSignal.aborted) settled = true;
-                });
-            }
-            const specs = await untilAborted(result, signal);
-            return specs[variantIds.indexOf(variantId)];
+            return (await specs(signal))[variantIds.indexOf(variantId)];
         } catch (error) {
             if (signal.aborted) throw error;
             // Generating works without a plan
             console.error('The art director failed', error);
             return undefined;
-        } finally {
-            waiting--;
-            // Nobody is left to use the answer. A queued variant starts a new call.
-            if (signal.aborted && waiting === 0 && !settled) {
-                controller.abort();
-                controller = new AbortController();
-                result = undefined;
-            }
         }
     };
 }
@@ -430,6 +445,10 @@ export function cancelVariant(projectId: string, variantId: string) {
     else store().setVariantError(projectId, variantId, { kind: 'cancelled', message: new AiError('cancelled').message });
 }
 
+/** A style from elsewhere brings its own colours, so the brief's theme and brand colours don't apply. */
+const briefSettings = ({ settings, styleSource }: Variant): GenerationSettings =>
+    styleSource ? { ...settings, theme: 'auto', colors: [] } : settings;
+
 /** `plan` is shared between the designs of a batch. A retry plans on its own. */
 function generationTask(images?: string[], plan?: Planner): Task {
     let batchPlan = plan;
@@ -444,8 +463,8 @@ function generationTask(images?: string[], plan?: Planner): Task {
             const spec = await resolveSpec({ projectId: project.id, variantId: variant.id, planner, signal });
             reporter.step('Waiting for Gemini');
 
-            const brief = buildBrief(project, variant.settings, { prompt: variant.prompt, imageCount: images?.length });
-            const prompt = generatePrompt(brief, { style: variant.styleDirective, spec });
+            const brief = buildBrief(project, briefSettings(variant), { prompt: variant.prompt, imageCount: images?.length });
+            const prompt = generatePrompt(brief, { style: variant.styleDirective, spec, borrowed: !!variant.styleSource });
             return aiService.generateCode(
                 simpler ? `${prompt}\n${SIMPLER_NOTE}` : prompt,
                 variant.settings,
@@ -456,27 +475,44 @@ function generationTask(images?: string[], plan?: Planner): Task {
     };
 }
 
+type Content = { outline: string; look: string };
+
+/** Reads the outline of a design once, also for several new designs and their retries. */
+function contentReader(source: FileAsset[], settings: GenerationSettings): (signal: AbortSignal) => Promise<Content> {
+    return shared(signal => aiService.outlineContent(source, settings, store().settings.apiKeys.gemini?.trim() ?? '', { signal }));
+}
+
 /**
  * Radical Variation: outline the content, plan a different direction, build from both.
+ * A variant that already has a style, taken from elsewhere, needs no planning.
  * The old code is only used for the outline.
  */
-function redesignTask(styleDirective: string, source: FileAsset[]): Task {
-    // Kept for retries, so only the failed step runs again
-    let content: { outline: string; look: string } | undefined;
+function redesignTask(
+    styleDirective: string,
+    source: FileAsset[],
+    { description = `Random Mix: ${styleDirective}`, readContent }: {
+        description?: string;
+        readContent?: (signal: AbortSignal) => Promise<Content>;
+    } = {}
+): Task {
+    let reader = readContent;
     return {
-        description: `Random Mix: ${styleDirective}`,
+        description,
         request: { kind: 'redesign', styleDirective },
         run: async ({ apiKey, project, variant, signal, simpler, done, reporter }) => {
             reporter.step('Reading the current design');
-            content ??= await aiService.outlineContent(source, variant.settings, apiKey, { signal });
+            reader ??= contentReader(source, variant.settings);
+            const content = await reader(signal);
 
             if (!variant.styleSpec) reporter.step('Planning');
             const planner = sharedPlan({ projectId: project.id, variantIds: [variant.id], otherLooks: [content.look] })(variant.id);
             const spec = await resolveSpec({ projectId: project.id, variantId: variant.id, planner, signal });
             reporter.step('Waiting for Gemini');
 
-            const brief = buildBrief(project, variant.settings, { prompt: variant.prompt });
-            const prompt = generatePrompt(brief, { style: styleDirective, spec, outline: content.outline });
+            const brief = buildBrief(project, briefSettings(variant), { prompt: variant.prompt });
+            const prompt = generatePrompt(brief, {
+                style: styleDirective, spec, outline: content.outline, borrowed: !!variant.styleSource
+            });
             return aiService.generateCode(
                 simpler ? `${prompt}\n${SIMPLER_NOTE}` : prompt,
                 variant.settings,
@@ -511,7 +547,7 @@ function modificationTask(
                 variant.settings,
                 apiKey,
                 {
-                    brief: buildBrief(project, variant.settings, { prompt: variant.prompt }),
+                    brief: buildBrief(project, briefSettings(variant), { prompt: variant.prompt }),
                     style: variant.styleDirective,
                     spec: variant.styleSpec
                 },
@@ -535,7 +571,9 @@ function retryTask(projectId: string, variantId: string): Task | undefined {
     // Older versions saved a Radical Variation as a modification with a style
     if (request?.kind === 'redesign' || (request?.kind === 'modify' && request.styleDirective)) {
         if ((variant.currentFiles.length > 0 && !request.done) || !parentFiles?.length) return undefined;
-        return redesignTask(request.styleDirective!, structuredClone(parentFiles));
+        return redesignTask(request.styleDirective!, structuredClone(parentFiles), {
+            description: variant.styleSource ? `Style: ${variant.styleSource}` : undefined
+        });
     }
     if (request?.kind === 'modify') {
         const { source: from, kind, styleDirective, done, ...options } = request;
@@ -566,8 +604,7 @@ export async function retryVariant(
     report([await execute(projectId, variantId, task, { simpler, resume, finished })]);
 }
 
-interface NewVariantOptions {
-    styleDirective: string;
+interface NewVariantOptions extends StyleChoice {
     name?: string;
     instructions?: string;
     /** Replaces the project prompt for this design */
@@ -589,6 +626,8 @@ function addNewVariant(projectId: string, options: NewVariantOptions): string {
         rootId: variantId,
         name: options.name || '',
         styleDirective: options.styleDirective.trim(),
+        styleSpec: options.styleSpec && structuredClone(options.styleSpec),
+        styleSource: options.styleSource,
         prompt: options.prompt?.trim() || project.prompt,
         isMain: true,
         history: [],
@@ -600,10 +639,12 @@ function addNewVariant(projectId: string, options: NewVariantOptions): string {
     return variantId;
 }
 
-/** Plans the designs together, then generates each of them. */
+/** Plans the designs without a style together, then generates each of them. */
 function generateTogether(projectId: string, variantIds: string[], images?: string[]): Promise<Outcome[]> {
-    const planner = sharedPlan({ projectId, variantIds, images });
-    return Promise.all(variantIds.map(id => execute(projectId, id, generationTask(images, planner(id)))));
+    const unplanned = variantIds.filter(id => !findVariant(projectId, id)?.styleSpec);
+    const planner = sharedPlan({ projectId, variantIds: unplanned, images });
+    return Promise.all(variantIds.map(id =>
+        execute(projectId, id, generationTask(images, unplanned.includes(id) ? planner(id) : undefined))));
 }
 
 /** Generates a new design. Resolves to true on success. */
@@ -630,6 +671,8 @@ export function startBrief(projectId: string, images?: string[]) {
 
     const variantIds = project.cardConfigs.map(card => addNewVariant(projectId, {
         styleDirective: card.styleDirective,
+        styleSpec: card.styleSpec,
+        styleSource: card.styleSource,
         name: card.name,
         settings: card.settings
     }));
@@ -740,9 +783,33 @@ export async function startElementChange(
     }
 }
 
+/** Adds an empty variant to the family of `source`. Returns its ID. */
+function addFork(
+    projectId: string,
+    source: Variant,
+    details: Pick<Variant, 'name' | 'styleDirective' | 'styleSpec' | 'styleSource' | 'settings'>
+): string {
+    const variantId = generateId();
+    store().addVariant(projectId, {
+        ...details,
+        id: variantId,
+        rootId: source.rootId || source.id,
+        parentId: source.id,
+        prompt: source.prompt,
+        isMain: false,
+        history: [],
+        historyIndex: -1,
+        status: 'generating',
+        currentFiles: []
+    });
+    return variantId;
+}
+
 type DerivedOptions =
     | { kind: 'fork'; name?: string; instruction?: string }
     | { kind: 'restyle'; styleDirective: string }
+    /** A new design with the content of this one in a style from elsewhere */
+    | { kind: 'apply-style'; spec: StyleSpec; source: string }
     | { kind: 'full-build' };
 
 /** Creates a new variant from an existing one and opens it. */
@@ -760,7 +827,7 @@ export async function startDerivedVariant(projectId: string, sourceId: string, o
     if (!isCopy && !requireApiKey()) return false;
 
     const files = structuredClone(source.currentFiles);
-    let details: Pick<Variant, 'name' | 'styleDirective' | 'styleSpec' | 'settings'>;
+    let details: Pick<Variant, 'name' | 'styleDirective' | 'styleSpec' | 'styleSource' | 'settings'>;
     let task: Task;
     switch (options.kind) {
         case 'fork':
@@ -768,6 +835,7 @@ export async function startDerivedVariant(projectId: string, sourceId: string, o
                 name: options.name || `Fork of ${source.name}`,
                 styleDirective: source.styleDirective,
                 styleSpec: source.styleSpec,
+                styleSource: source.styleSource,
                 settings: source.settings
             };
             task = modificationTask({
@@ -785,11 +853,24 @@ export async function startDerivedVariant(projectId: string, sourceId: string, o
             };
             task = redesignTask(options.styleDirective, files);
             break;
+        case 'apply-style':
+            details = {
+                name: variantName(source) === options.source
+                    ? `${options.source}, restyled`
+                    : `${variantName(source)} in ${options.source}`,
+                styleDirective: '',
+                styleSpec: structuredClone(options.spec),
+                styleSource: options.source,
+                settings: source.settings
+            };
+            task = redesignTask('', files, { description: `Style: ${options.source}` });
+            break;
         case 'full-build':
             details = {
                 name: `${source.name} (Full Build)`,
                 styleDirective: source.styleDirective,
                 styleSpec: source.styleSpec,
+                styleSource: source.styleSource,
                 settings: source.settings
             };
             task = modificationTask({
@@ -801,19 +882,7 @@ export async function startDerivedVariant(projectId: string, sourceId: string, o
             break;
     }
 
-    const variantId = generateId();
-    store().addVariant(projectId, {
-        ...details,
-        id: variantId,
-        rootId: source.rootId || source.id,
-        parentId: source.id,
-        prompt: source.prompt,
-        isMain: false,
-        history: [],
-        historyIndex: -1,
-        status: 'generating',
-        currentFiles: []
-    });
+    const variantId = addFork(projectId, source, details);
     store().setActiveVariant(projectId, variantId);
 
     if (isCopy) {
@@ -825,4 +894,81 @@ export async function startDerivedVariant(projectId: string, sourceId: string, o
     report([outcome]);
     if (outcome.ok && options.kind === 'full-build') showSuccess('Full Build Complete');
     return outcome.ok;
+}
+
+// --- Style library ---
+
+/** The model for requests that belong to no design */
+const librarySettings = (): GenerationSettings => {
+    const { projects, activeProjectId, settings } = store();
+    return projects[activeProjectId ?? '']?.globalSettings
+        ?? { ...DEFAULT_GEN_SETTINGS, model: Object.keys(settings.models)[0] };
+};
+
+/** Runs a request of the style library. Undefined if it failed or was cancelled. */
+async function styleRequest<T>(request: (apiKey: string) => Promise<T>, signal: AbortSignal): Promise<T | undefined> {
+    const apiKey = requireApiKey();
+    if (!apiKey) return undefined;
+    try {
+        return await withRetry(() => request(apiKey), signal, () => {});
+    } catch (e) {
+        if (signal.aborted) return undefined;
+        console.error(e);
+        report([{ ok: false, error: toAiError(e) }]);
+        return undefined;
+    }
+}
+
+/**
+ * The style of a design. Its own spec is used while it still describes the code;
+ * otherwise the AI reads it from the files.
+ */
+export async function readStyle(projectId: string, variantId: string, signal: AbortSignal): Promise<StyleSpec | undefined> {
+    const variant = findVariant(projectId, variantId);
+    if (!variant || variant.currentFiles.length === 0) return undefined;
+    const { styleSpec, currentFiles, settings } = variant;
+    if (styleSpec && specFits(currentFiles, styleSpec)) return structuredClone(styleSpec);
+    return styleRequest(apiKey => aiService.extractStyle({ files: currentFiles }, settings, apiKey, { signal }), signal);
+}
+
+export const styleFromImage = (image: string, signal: AbortSignal): Promise<StyleSpec | undefined> =>
+    styleRequest(apiKey => aiService.extractStyle({ image }, librarySettings(), apiKey, { signal }), signal);
+
+/** The parts are combined here. The AI only names the result. */
+export function mixStyles(a: StyleSpec, b: StyleSpec, choice: MixChoice, signal: AbortSignal): Promise<StyleSpec | undefined> {
+    const mixed = mergeSpecs(a, b, choice);
+    return styleRequest(
+        async apiKey => ({ ...mixed, ...await aiService.nameStyle(mixed, librarySettings(), apiKey, { signal }) }),
+        signal
+    );
+}
+
+/** Three new designs with the colours and type of this one, each in another layout. */
+export async function startMoreLikeThis(projectId: string, sourceId: string): Promise<void> {
+    const source = findVariant(projectId, sourceId);
+    if (!source || !requireApiKey()) return;
+    if (source.currentFiles.length === 0) {
+        showInfo('This design has no files to build on yet.');
+        return;
+    }
+
+    showInfo('Making three more like this...', undefined, 'more-like-this');
+    const spec = await readStyle(projectId, sourceId, new AbortController().signal);
+    // The design may have been deleted while its style was read
+    if (!spec || !findVariant(projectId, sourceId)) return;
+
+    const files = structuredClone(source.currentFiles);
+    const readContent = contentReader(files, source.settings);
+    const sourceName = variantName(source);
+    const outcomes = variationsOf(spec, 3).map(variation => {
+        const variantId = addFork(projectId, source, {
+            name: `${sourceName}, ${variation.layout}`,
+            styleDirective: '',
+            styleSpec: variation,
+            styleSource: sourceName,
+            settings: source.settings
+        });
+        return execute(projectId, variantId, redesignTask('', files, { description: `Style: ${sourceName}`, readContent }));
+    });
+    report(await Promise.all(outcomes));
 }

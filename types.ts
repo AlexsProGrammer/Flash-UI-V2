@@ -39,6 +39,23 @@ export interface StyleSpec {
   avoid: string[];
 }
 
+/** A style in the library, to use for other pages. */
+export interface SavedStyle {
+  id: string;
+  spec: StyleSpec;
+  createdAt: number;
+  origin?: { projectId: string; variantId: string };
+}
+
+/** What a style card or a new design is made in. All empty leaves it to the AI. */
+export interface StyleChoice {
+  styleDirective: string;
+  /** A finished style, which needs no art director */
+  styleSpec?: StyleSpec;
+  /** Where `styleSpec` comes from */
+  styleSource?: string;
+}
+
 export interface FileAsset {
   name: string;
   content: string;
@@ -60,10 +77,9 @@ export interface GenerationSettings {
     customInstructions?: string;
 }
 
-export interface ArtifactCardConfig {
+export interface ArtifactCardConfig extends StyleChoice { // e.g. "Brutalist"
     id: string;
     name?: string; // Optional variant name
-    styleDirective: string; // e.g., "Minimalist", "Brutalist". Empty lets the AI decide
     isGenerated: boolean;
     // Overrides for specific cards
     settings?: Partial<GenerationSettings>;
@@ -151,6 +167,8 @@ export interface Variant {
   styleDirective?: string; // e.g. "Minimalist"
   /** The direction this design was built from. Missing if the art director failed. */
   styleSpec?: StyleSpec;
+  /** Set when the style was taken from the library or another design. It then decides the colours. */
+  styleSource?: string;
   /** The prompt this design was made from. Older designs use the project's. */
   prompt?: string;
   thumbnail?: string;

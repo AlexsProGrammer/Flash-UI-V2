@@ -15,6 +15,7 @@ import { useAttachedImages } from '../useAttachedImages';
 import { APP_TYPE_LABELS, INITIAL_PLACEHOLDERS, MAX_BRAND_COLORS } from '../../constants';
 import { pickRandomStyles } from '../../lib/projectSchema';
 import { BoldnessPicker } from './BoldnessPicker';
+import { StylePicker, choiceLabel } from '../styles/StylePicker';
 import { importProjectsFromJson } from '../../lib/export';
 import { AppType } from '../../types';
 import { convertModelsObjectToArray } from '../../utils/validateModels';
@@ -33,6 +34,8 @@ export const InputDeck = () => {
 
     const [showSettings, setShowSettings] = useState(false);
     const [configCardId, setConfigCardId] = useState<string | null>(null);
+    const [styleCardId, setStyleCardId] = useState<string | null>(null);
+    const [showLibrary, setShowLibrary] = useState(false);
     const [customColors, setCustomColors] = useState<string[]>([]);
     const [editingCardName, setEditingCardName] = useState<string | null>(null);
     const { images: attachedImages, addFromInput: handleImageChange, remove: removeAttachedImage } = useAttachedImages();
@@ -122,7 +125,7 @@ export const InputDeck = () => {
             ...Object.values(activeProject.variants).map(v => v.styleDirective)
         ];
         const [randomStyle] = pickRandomStyles(1, usedStyles);
-        updateCardConfig(activeProject.id, cardId, { styleDirective: randomStyle });
+        updateCardConfig(activeProject.id, cardId, { styleDirective: randomStyle, styleSpec: undefined, styleSource: undefined });
     };
 
     const handleGenerate = () => {
@@ -150,7 +153,7 @@ export const InputDeck = () => {
                 </h1>
                 <p className="text-white/40">Describe your interface. We'll generate the code.</p>
                 
-                <div className="mt-4 flex justify-center">
+                <div className="mt-4 flex justify-center gap-2">
                     <input 
                         type="file" 
                         ref={fileInputRef} 
@@ -164,6 +167,13 @@ export const InputDeck = () => {
                     >
                         <Upload size={12} />
                         Or import an existing project JSON
+                    </button>
+                    <button 
+                        onClick={() => setShowLibrary(true)}
+                        className="text-xs text-white/30 hover:text-white flex items-center gap-2 transition-colors border border-white/5 hover:border-white/20 bg-white/5 px-3 py-1.5 rounded-full"
+                    >
+                        <Palette size={12} />
+                        My styles
                     </button>
                 </div>
             </div>
@@ -452,20 +462,20 @@ export const InputDeck = () => {
                                 )}
                             </div>
 
-                            <label className="block text-[10px] uppercase text-white/40 mb-2 font-medium">Style Directive</label>
-                            <div className="relative">
-                                <input 
-                                    type="text"
-                                    value={card.styleDirective}
-                                    onChange={(e) => updateCardConfig(activeProject.id, card.id, { styleDirective: e.target.value })}
-                                    className="w-full bg-black/20 border border-white/5 rounded-lg px-3 py-2 text-sm text-white/90 focus:border-indigo-500/50 outline-none transition-colors placeholder:text-white/10 pl-8"
-                                    placeholder="Let the AI decide"
-                                    aria-label="Style directive. Leave empty to let the AI decide"
-                                />
-                                <div className="absolute left-3 top-2.5 text-white/20">
-                                    <Palette size={14} />
-                                </div>
-                            </div>
+                            <span className="block text-[10px] uppercase text-white/40 mb-2 font-medium">Style</span>
+                            <button
+                                onClick={() => setStyleCardId(card.id)}
+                                aria-label={`Style: ${choiceLabel(card) || 'Let the AI decide'}. Change`}
+                                className="w-full flex items-center gap-2 bg-black/20 border border-white/5 rounded-lg px-3 py-2 text-sm text-left hover:border-white/20"
+                            >
+                                <Palette size={14} className="text-white/20 shrink-0" />
+                                <span className={cn("flex-1 truncate", choiceLabel(card) ? "text-white/90" : "text-white/30")}>
+                                    {choiceLabel(card) || 'Let the AI decide'}
+                                </span>
+                                {card.styleSpec && [card.styleSpec.colors.bg, card.styleSpec.colors.text, card.styleSpec.colors.accent].map((color, i) => (
+                                    <span key={i} className="w-3 h-3 rounded-full border border-white/20 shrink-0" style={{ backgroundColor: color }} />
+                                ))}
+                            </button>
                         </div>
                     ))}
 
@@ -482,6 +492,17 @@ export const InputDeck = () => {
                     )}
                 </div>
             </div>
+
+            {styleCardId && (
+                <StylePicker
+                    title="Choose a style"
+                    projectId={activeProject.id}
+                    value={activeProject.cardConfigs.find(c => c.id === styleCardId)}
+                    onPick={choice => updateCardConfig(activeProject.id, styleCardId, choice)}
+                    onClose={() => setStyleCardId(null)}
+                />
+            )}
+            {showLibrary && <StylePicker title="My styles" tabs={['mine']} onClose={() => setShowLibrary(false)} />}
 
             {/* Config Modal */}
             {configCardId && (

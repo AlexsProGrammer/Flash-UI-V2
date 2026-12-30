@@ -9,17 +9,26 @@ import { buildPreview } from '../lib/preview/buildPreview';
 import { useProjectStore } from '../store';
 import { GenerationProgress } from './GenerationProgress';
 import { VariantError } from './VariantError';
+import { Layers } from 'lucide-react';
 
 interface ArtifactCardProps {
     projectId: string;
     variant: Variant;
     onClick: () => void;
+    /** Where the design comes from, e.g. "Style from Harbor Coffee" */
+    origin?: string;
+    /** Forks behind this card. They show as a stack. */
+    forkCount?: number;
+    onShowFamily?: () => void;
 }
 
 const ArtifactCard = React.memo(({ 
     projectId,
     variant, 
-    onClick 
+    onClick,
+    origin,
+    forkCount = 0,
+    onShowFamily
 }: ArtifactCardProps) => {
     const preview = useProjectStore(state => state.streams[variant.id]?.preview);
 
@@ -36,6 +45,13 @@ const ArtifactCard = React.memo(({
     const srcDoc = useMemo(() => buildPreview(files ?? []), [files]);
 
     return (
+        <div className="relative">
+        {forkCount > 0 && (
+            <>
+                <div aria-hidden className="absolute inset-0 translate-x-3 -translate-y-3 rounded-xl border border-white/5 bg-[#0d0d0f]" />
+                <div aria-hidden className="absolute inset-0 translate-x-1.5 -translate-y-1.5 rounded-xl border border-white/10 bg-[#111]" />
+            </>
+        )}
         <div 
             className={`relative bg-[#111] border border-white/5 rounded-xl overflow-hidden cursor-pointer transition-all duration-300 hover:border-white/20 hover:-translate-y-1 hover:shadow-2xl flex flex-col h-[320px] group ${isGenerating ? 'ring-1 ring-indigo-500/50' : ''}`}
             onClick={onClick}
@@ -56,6 +72,16 @@ const ArtifactCard = React.memo(({
                     )}
                 </div>
                 
+                {forkCount > 0 && (
+                    <button
+                        onClick={e => { e.stopPropagation(); onShowFamily?.(); }}
+                        className="flex items-center gap-1 text-[10px] text-white/60 hover:text-white bg-white/5 hover:bg-white/15 rounded-full px-2 py-0.5 shrink-0"
+                        title={`Show this design and its ${forkCount === 1 ? 'fork' : `${forkCount} forks`}`}
+                        aria-label={`Show family, ${forkCount === 1 ? '1 fork' : `${forkCount} forks`}`}
+                    >
+                        <Layers size={11} /> {forkCount}
+                    </button>
+                )}
                 {isGenerating && (
                     <div className="flex items-center gap-2 text-[9px] text-indigo-400 font-bold uppercase tracking-widest animate-pulse shrink-0">
                         <span className="w-1.5 h-1.5 rounded-full bg-indigo-400" />
@@ -63,6 +89,9 @@ const ArtifactCard = React.memo(({
                     </div>
                 )}
             </div>
+            {origin && (
+                <div className="px-4 py-1 text-[10px] text-white/40 bg-[#09090b] border-b border-white/5 truncate shrink-0" title={origin}>{origin}</div>
+            )}
 
             {/* Content */}
             <div className="flex-1 relative bg-white w-full h-full">
@@ -109,6 +138,7 @@ const ArtifactCard = React.memo(({
                     </>
                 )}
             </div>
+        </div>
         </div>
     );
 });

@@ -12,8 +12,8 @@ import { toInlineData } from './images';
 import { AiError, toAiError } from './errors';
 import { createFileParser, languageOf, mergeFiles } from './fileStream';
 import {
-  EditContext, GENERATE_SYSTEM_PROMPT, OUTLINE_PROMPT, PlanContext, TITLE_PROMPT, artDirectorPrompt,
-  continueDesignNote, continueEditNote, editSystemPrompt
+  EXTRACT_STYLE_PROMPT, EditContext, GENERATE_SYSTEM_PROMPT, IMAGE_STYLE_PROMPT, OUTLINE_PROMPT, PlanContext,
+  TITLE_PROMPT, artDirectorPrompt, continueDesignNote, continueEditNote, editSystemPrompt, mixPrompt
 } from './prompts';
 
 export interface AvailableModel {
@@ -34,24 +34,21 @@ const text = { type: Type.STRING };
 const object = (properties: Record<string, Schema>): Schema =>
   ({ type: Type.OBJECT, properties, required: Object.keys(properties) });
 
-const PLAN_SCHEMA = object({
-  directions: {
-    type: Type.ARRAY,
-    items: object({
-      name: text,
-      concept: text,
-      layout: { type: Type.STRING, enum: [...LAYOUT_TYPES] },
-      composition: text,
-      type: object({ display: text, body: text, scale: { type: Type.NUMBER }, notes: text }),
-      colors: object({ bg: text, surface: text, text, accent: text, extra: { type: Type.ARRAY, items: text } }),
-      shape: object({ radius: text, border: text, shadow: text }),
-      density: { type: Type.STRING, enum: ['airy', 'normal', 'dense'] },
-      motion: text,
-      signature: text,
-      avoid: { type: Type.ARRAY, items: text }
-    })
-  }
+const SPEC_SCHEMA = object({
+  name: text,
+  concept: text,
+  layout: { type: Type.STRING, enum: [...LAYOUT_TYPES] },
+  composition: text,
+  type: object({ display: text, body: text, scale: { type: Type.NUMBER }, notes: text }),
+  colors: object({ bg: text, surface: text, text, accent: text, extra: { type: Type.ARRAY, items: text } }),
+  shape: object({ radius: text, border: text, shadow: text }),
+  density: { type: Type.STRING, enum: ['airy', 'normal', 'dense'] },
+  motion: text,
+  signature: text,
+  avoid: { type: Type.ARRAY, items: text }
 });
+
+const PLAN_SCHEMA = object({ directions: { type: Type.ARRAY, items: SPEC_SCHEMA } });
 
 export interface StreamUpdate {
   /** The new text */
@@ -306,6 +303,56 @@ export class AiService {
       throw new AiError('invalid');
     }
     return plan.data.directions.slice(0, context.directions.length) as StyleSpec[];
+  }
+
+  /** The visual system of a design or of a screenshot, without its content. */
+  async extractStyle(
+    source: { files: FileAsset[] } | { image: string },
+    settings: GenerationSettings,
+    apiKey: string,
+    { signal }: { signal?: AbortSignal } = {}
+  ): Promise<StyleSpec> {
+    this.requireKey(apiKey);
+
+    const response = await this.getClient(apiKey).models.generateContent({
+        model: this.resolveModel(settings),
+        contents: 'files' in source ? [{ text: fileContext(source.files) }] : [toInlineData(source.image)],
+        config: {
+            systemInstruction: 'files' in source ? EXTRACT_STYLE_PROMPT : IMAGE_STYLE_PROMPT,
+            responseMimeType: "application/json",
+            responseSchema: SPEC_SCHEMA,
+            abortSignal: signal
+        }
+    });
+
+    const spec = styleSpecSchema.safeParse(this.readJson(response));
+    if (!spec.success) throw new AiError('invalid');
+    return spec.data as StyleSpec;
+  }
+
+  /** A name, concept and signature for a style that was mixed from two others. */
+  async nameStyle(
+    mixed: StyleSpec,
+    settings: GenerationSettings,
+    apiKey: string,
+    { signal }: { signal?: AbortSignal } = {}
+  ): Promise<Pick<StyleSpec, 'name' | 'concept' | 'signature'>> {
+    this.requireKey(apiKey);
+
+    const response = await this.getClient(apiKey).models.generateContent({
+        model: this.resolveModel(settings),
+        contents: [{ text: mixPrompt(mixed) }],
+        config: {
+            responseMimeType: "application/json",
+            responseSchema: object({ name: text, concept: text, signature: text }),
+            abortSignal: signal
+        }
+    });
+
+    const data = z.object({ name: z.string().min(1), concept: z.string(), signature: z.string() })
+        .safeParse(this.readJson(response));
+    if (!data.success) throw new AiError('invalid');
+    return data.data as Pick<StyleSpec, 'name' | 'concept' | 'signature'>;
   }
 
   /** Describes what a page contains and how it looks, to rebuild it in another style. */

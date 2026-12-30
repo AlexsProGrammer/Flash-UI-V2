@@ -245,6 +245,15 @@ export const BRIDGE_SCRIPT = `
     for (const [name, value] of Object.entries(attributes || {})) el.setAttribute(name, value);
   };
 
+  // Shows a style adjustment before it is written. An empty value takes it back.
+  const setVariables = (values) => {
+    for (const [name, value] of Object.entries(values)) {
+      if (!name.startsWith('--')) continue;
+      if (value) document.documentElement.style.setProperty(name, value);
+      else document.documentElement.style.removeProperty(name);
+    }
+  };
+
   window.addEventListener('message', (e) => {
     const msg = e.data;
     if (e.source !== parent || msg?.source !== 'fui-app') return;
@@ -252,6 +261,7 @@ export const BRIDGE_SCRIPT = `
     else if (msg.type === 'scrollTo') { scrollToOffset(msg); reportScroll(); }
     else if (msg.type === 'selectMode') setSelecting(msg.on);
     else if (msg.type === 'patch') patch(msg);
+    else if (msg.type === 'variables') setVariables(msg.values);
     else if (msg.type === 'select') {
       const el = msg.id === null ? null : byId(msg.id);
       // After an undo the number may belong to another element
@@ -391,7 +401,8 @@ type AppMessage =
     | { type: 'describeArea'; id: string; rect: Rect }
     | { type: 'selectMode'; on: boolean }
     | { type: 'select'; id: string | null; tag?: string }
-    | ({ type: 'patch' } & PreviewPatch);
+    | ({ type: 'patch' } & PreviewPatch)
+    | { type: 'variables'; values: Record<string, string> };
 
 export function sendToPreview(frame: HTMLIFrameElement | null, message: AppMessage) {
     // The sandboxed page has no origin that could be named

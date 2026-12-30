@@ -25,6 +25,7 @@ This project is an enhanced evolution of the original **Flash UI** by **[@ammaar
 
 - **Multi-Variant Generation** — Generate 3-5 design variants simultaneously, each with a distinct creative direction
 - **50+ Style Metaphors** — Rich physical/material metaphor styles like "Grainy Risograph Layering", "Molten Chrome Reflection", "Bioluminescent Deep Ocean", and more
+- **Style Library** — Save the look of any design, apply or mix styles, and adjust colours, spacing and type with sliders
 - **Sandboxed Previews** — Generated pages run isolated from the app and cannot read your API key
 - **Live Code Editor** — Built-in Monaco editor for real-time HTML/CSS/JS editing
 - **AI-Powered Modifications** — Iterate on designs with natural language instructions

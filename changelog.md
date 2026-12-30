@@ -3,6 +3,21 @@
 
 All notable changes to the FlashUI project will be documented in this file.
 
+## [0.0.15] - 2026-12-30
+### Added
+- A style library. **Save style** (in the editor and the variant menu) keeps the look of a design. You can check and edit its name, concept and signature detail first. Saved styles are stored with your projects.
+- A style picker for style cards and "Create New Design": **Let the AI decide**, **Discover**, **My styles**, **From this project** and **Own words**. A style from your library or project needs no art director.
+- **Apply Style...** rebuilds a design's content in another style, as a fork.
+- **More Like This** makes three forks with the same colours and fonts in three other layouts.
+- **My styles**: search, rename, duplicate, delete with Undo, JSON import and export, **Mix two** and **From image**.
+- A **Style** tab in the editor with sliders for hue, contrast, density, corner radius and type size, and a font pair selector. They use no AI, and each change is one step in History. A warning appears when text contrast is below 4.5:1.
+- **Make adjustable** asks the AI to move a design's fixed values into variables.
+- Cards with forks show as a stack with a count, which opens the family. Cards and the editor show where a design comes from.
+
+### Changed
+- New designs also define `--text-size`, and size their other text in `rem`.
+- A design made in a saved or borrowed style takes its colours from the style, not from the theme and brand colours of the brief.
+
 ## [0.0.14] - 2026-12-30
 ### Added
 - **Select** mode (`V`): click an element in the preview to edit it. Links and buttons on the page don't react while it is on. `Escape` selects the parent, and the path to the element is shown.

@@ -68,7 +68,8 @@ Without a STYLE SPEC, first decide on one clear direction that fits the brief an
 
 DESIGN
 - Turn the spec into CSS custom properties first, then use only those values.
-  Always define and use these names: --bg, --surface, --text, --accent, --radius, --space, --font-display, --font-body.
+  Always define and use these names on :root: --bg, --surface, --text, --accent, --radius, --space, --text-size, --font-display, --font-body.
+  --text-size is the font size of html, and every other font size is in rem.
 - Let the content decide the structure. Do not default to hero + three cards + CTA.
 - Put your boldness into the signature element. Keep everything around it calm.
 - Use motion only where the spec asks for it, and respect prefers-reduced-motion.
@@ -95,9 +96,14 @@ export function formatSpec(spec: StyleSpec): string {
     return `STYLE SPEC:\n${JSON.stringify(spec, null, 2)}`;
 }
 
+const BORROWED_STYLE = `The STYLE SPEC may come from a page about something else. Use only its visual system:
+take no topic, copy, imagery or brand from it.`;
+
 export function generatePrompt(
     brief: string,
-    { style, spec, outline }: {
+    { style, spec, outline, borrowed }: {
+        /** The spec was made for another page */
+        borrowed?: boolean;
         /** The style the user asked for */
         style?: string;
         spec?: StyleSpec;
@@ -109,7 +115,13 @@ export function generatePrompt(
         brief,
         style?.trim() && `STYLE: ${describeStyle(style)}`,
         spec && formatSpec(spec),
-        outline && `CONTENT OUTLINE (keep this content and these functions, not any earlier look):\n${outline}`
+        borrowed && BORROWED_STYLE,
+        outline && (borrowed
+            ? `Design a new page for CONTENT using STYLE SPEC.
+Keep all facts, copy and functions from CONTENT.
+Take every visual decision from STYLE SPEC, including the layout type.
+CONTENT:\n${outline}`
+            : `CONTENT OUTLINE (keep this content and these functions, not any earlier look):\n${outline}`)
     ].filter(Boolean).join('\n');
 }
 
@@ -186,7 +198,7 @@ export function editSystemPrompt({ brief, style, spec }: EditContext): string {
 Keep the existing style, fonts, colours, spacing and copy everywhere else.
 New elements must look like they were always part of this design.`,
         style && `STYLE: ${style}`,
-        spec && formatSpec(spec),
+        spec && `${formatSpec(spec)}\nWhere the code differs from the spec, the code is right.`,
         brief,
         OUTPUT_RULES
     ].filter(Boolean).join('\n');
@@ -277,3 +289,35 @@ export function continueEditNote(names: string[]): string {
     return `The previous reply was cut off. ${names.join(', ')} already ${names.length === 1 ? 'includes' : 'include'} this change.
 Return only the other files that still need it.`;
 }
+
+// --- Style library ---
+
+export const EXTRACT_STYLE_PROMPT = `
+Extract the reusable visual system from this design as a StyleSpec.
+Describe the system, not this page: ignore the topic, the copy and the brand.
+Use real values from the CSS for colours, fonts, radius and spacing.
+In "signature", name the one detail that must survive in a new design.
+`;
+
+export const IMAGE_STYLE_PROMPT = `
+Extract the visual system of this screenshot as a StyleSpec.
+Ask only how it looks: colours, type, layout, shape, density and motion.
+Never mention or copy its logos, brand names, text, people or subject.
+Give colours as hex values. For fonts, name the closest ones on Google Fonts.
+In "signature", name the one visual detail that must survive in a new design.
+`;
+
+export function mixPrompt(spec: StyleSpec): string {
+    return `These parts of two visual styles were combined into one:
+${formatSpec(spec)}
+
+Give the result a new "name" of at most four words, a "concept" sentence and a "signature",
+the one detail that must survive in a new design. Describe the visual system only, not a topic.
+Do not change anything else.`;
+}
+
+export const MAKE_ADJUSTABLE_INSTRUCTION = `Move the fixed values of this design into CSS variables on :root, without changing how anything looks.
+Use these names: --bg, --surface, --text, --accent for the main colours, --radius for corners,
+--space as the base unit of spacing (other spacing as calc() of it), --text-size as the font size of html
+(other font sizes in rem), and --font-display and --font-body for the fonts.
+Every variable must be used with var().`;

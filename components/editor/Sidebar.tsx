@@ -7,14 +7,18 @@ import React, { useState, useMemo, useRef } from 'react';
 import { useProjectStore } from '../../store';
 import { 
     ChevronLeft, Layers, Plus, MoreHorizontal, GitBranch, CheckCircle, Trash2, Edit2, Maximize,
-    File, FileCode, FileType, Monitor, Code, Columns2, Zap, X, Dices, Download
+    File, FileCode, FileType, Monitor, Code, Columns2, Zap, X, Dices, Download, Bookmark, Palette, Shapes
 } from 'lucide-react';
 import { cn } from '../../utils';
 import { Variant } from '../../types';
 import { showError, showSuccess, showUndo } from '../../utils/toastNotifications';
 import { languageOf } from '../../lib/ai/fileStream';
 import { HistoryList } from './HistoryList';
-import { requireApiKey, startDerivedVariant } from '../../lib/ai/jobs';
+import { readStyle, requireApiKey, startDerivedVariant, startMoreLikeThis } from '../../lib/ai/jobs';
+import { originLabel, variantName } from '../../lib/ai/styles';
+import { StylePicker } from '../styles/StylePicker';
+import { SaveStyleDialog } from '../styles/SaveStyleDialog';
+import { StyleAdjust } from '../styles/StyleAdjust';
 import { pickRandomStyles } from '../../lib/projectSchema';
 import { downloadVariantAsZip } from '../../lib/export';
 
@@ -26,7 +30,10 @@ export const Sidebar = () => {
         setEditorMode, setActiveFile, editorMode
     } = useProjectStore();
 
-    const [tab, setTab] = useState<'variants' | 'files' | 'history'>('variants');
+    const [tab, setTab] = useState<'variants' | 'files' | 'style' | 'history'>('variants');
+    // Style dialogs, by the variant they are about
+    const [savingStyleOf, setSavingStyleOf] = useState<string | null>(null);
+    const [applyingStyleTo, setApplyingStyleTo] = useState<string | null>(null);
     // Variant State
     const [editingId, setEditingId] = useState<string | null>(null);
     const [editName, setEditName] = useState("");
@@ -60,12 +67,14 @@ export const Sidebar = () => {
 
     if (!project) return null;
 
-    // Helper for display name - prioritizing style directive if name is missing
-    const getVariantDisplayName = (v: Variant) => {
-        if (v.name && v.name.trim().length > 0) return v.name;
-        if (v.styleDirective && v.styleDirective.trim().length > 0) return v.styleDirective;
-        if (v.styleSpec?.name) return v.styleSpec.name;
-        return 'Untitled';
+    const getVariantDisplayName = variantName;
+    const origin = variant ? originLabel(variant, project.variants) : undefined;
+
+    const openSaveStyle = (variantId: string) => {
+        setMenuOpenId(null);
+        const source = project.variants[variantId];
+        if (!source?.currentFiles.length) showError('✕ This design has no files to read a style from.');
+        else setSavingStyleOf(variantId);
     };
 
     const openForkModal = (sourceId: string) => {
@@ -206,12 +215,19 @@ export const Sidebar = () => {
                     )}
                 </div>
                 {(variant?.styleDirective || variant?.styleSpec) && <span className="inline-block bg-white/5 text-white/50 text-[10px] px-2 py-0.5 rounded border border-white/5 truncate max-w-full" title={variant.styleSpec?.concept}>{variant.styleDirective || variant.styleSpec?.name}</span>}
+                {origin && <p className="mt-1 text-[10px] text-white/40 truncate" title={origin}>{origin}</p>}
+                {variant && variant.currentFiles.length > 0 && (
+                    <button onClick={() => openSaveStyle(variant.id)} className="mt-2 flex items-center gap-1.5 text-[11px] text-white/50 hover:text-white">
+                        <Bookmark size={12} /> Save style
+                    </button>
+                )}
             </div>
 
             {/* Tabs */}
             <div className="flex gap-4 px-4 mt-2 text-xs font-medium text-white/40 border-b border-white/5">
                 <button onClick={() => setTab('variants')} className={cn("hover:text-white transition-colors py-2 border-b-2", tab === 'variants' ? "text-white border-indigo-500" : "border-transparent")}>Variants</button>
                 <button onClick={() => setTab('files')} className={cn("hover:text-white transition-colors py-2 border-b-2", tab === 'files' ? "text-white border-indigo-500" : "border-transparent")}>Files</button>
+                <button onClick={() => setTab('style')} className={cn("hover:text-white transition-colors py-2 border-b-2", tab === 'style' ? "text-white border-indigo-500" : "border-transparent")}>Style</button>
                 <button onClick={() => setTab('history')} className={cn("hover:text-white transition-colors py-2 border-b-2", tab === 'history' ? "text-white border-indigo-500" : "border-transparent")}>History</button>
             </div>
 
@@ -247,6 +263,10 @@ export const Sidebar = () => {
                                          <button onClick={(e) => { e.stopPropagation(); handleFullBuild(v.id); }} className="w-full text-left px-3 py-2 text-xs text-indigo-400 hover:bg-white/5 hover:text-indigo-300 flex items-center gap-2"><Zap size={12} /> Full Build</button>
                                          <button onClick={(e) => { e.stopPropagation(); downloadVariantAsZip(v); showSuccess("Downloading Zip..."); }} className="w-full text-left px-3 py-2 text-xs text-white/70 hover:bg-white/5 hover:text-white flex items-center gap-2"><Download size={12} /> Download Code</button>
                                         <div className="h-px bg-white/5 my-1" />
+                                        <button onClick={(e) => { e.stopPropagation(); openSaveStyle(v.id); }} className="w-full text-left px-3 py-2 text-xs text-white/70 hover:bg-white/5 hover:text-white flex items-center gap-2"><Bookmark size={12} /> Save Style</button>
+                                        <button onClick={(e) => { e.stopPropagation(); setMenuOpenId(null); setApplyingStyleTo(v.id); }} className="w-full text-left px-3 py-2 text-xs text-white/70 hover:bg-white/5 hover:text-white flex items-center gap-2"><Palette size={12} /> Apply Style...</button>
+                                        <button onClick={(e) => { e.stopPropagation(); setMenuOpenId(null); startMoreLikeThis(project.id, v.id); }} className="w-full text-left px-3 py-2 text-xs text-white/70 hover:bg-white/5 hover:text-white flex items-center gap-2"><Shapes size={12} /> More Like This</button>
+                                        <div className="h-px bg-white/5 my-1" />
                                         <button onClick={(e) => startRename(e, v)} className="w-full text-left px-3 py-2 text-xs text-white/70 hover:bg-white/5 flex items-center gap-2"><Edit2 size={12} /> Rename</button>
                                         <button onClick={(e) => handleDelete(e, v)} className="w-full text-left px-3 py-2 text-xs text-red-400 hover:bg-red-500/10 flex items-center gap-2"><Trash2 size={12} /> Delete</button>
                                     </div>
@@ -264,6 +284,8 @@ export const Sidebar = () => {
                         </div>
                     </div>
                 )}
+
+                {tab === 'style' && variant && <StyleAdjust key={variant.id} projectId={project.id} variant={variant} />}
 
                 {tab === 'history' && variant && <HistoryList projectId={project.id} variant={variant} />}
 
@@ -302,6 +324,27 @@ export const Sidebar = () => {
             </div>
 
             {/* Modals */}
+            {savingStyleOf && (
+                <SaveStyleDialog
+                    key={savingStyleOf}
+                    load={signal => readStyle(project.id, savingStyleOf, signal)}
+                    origin={{ projectId: project.id, variantId: savingStyleOf }}
+                    onClose={() => setSavingStyleOf(null)}
+                />
+            )}
+            {applyingStyleTo && (
+                <StylePicker
+                    title="Apply a style"
+                    tabs={['mine', 'project']}
+                    projectId={project.id}
+                    onPick={({ styleSpec, styleSource }) => {
+                        if (styleSpec && styleSource) {
+                            startDerivedVariant(project.id, applyingStyleTo, { kind: 'apply-style', spec: styleSpec, source: styleSource });
+                        }
+                    }}
+                    onClose={() => setApplyingStyleTo(null)}
+                />
+            )}
             {forkModalOpen && (
                  <div className="fixed inset-0 bg-black/80 z-50 flex items-center justify-center p-4">
                     <div className="bg-[#18181b] border border-white/10 rounded-xl w-full max-w-sm p-6 shadow-2xl" onClick={(e) => e.stopPropagation()}>
